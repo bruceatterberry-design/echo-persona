@@ -9,12 +9,12 @@ CAT_PHOTO = "A photo in my \"Cats\" collection. What the photo shows: A tabby ca
 def test_name_check_only_when_photos_found_dont_name_them():
     pets = frozenset({"milo", "daisy"})
     n = metacog.name_note("Which of my cats is lying on the gray cat tree?", KNOWN, [CAT_PHOTO], pets)
-    assert n.startswith("[Memory check:") and "Daisy or Milo" in n             # "my cats": do photos name any of them?
-    assert metacog.name_note("Which of my cats is on the tree?", KNOWN, ["Alex says: Daisy on the tree."], pets) == ""
+    assert n.startswith("[Memory check:") and "Milo or Daisy" in n             # "my cats": do photos name any of them?
+    assert metacog.name_note("Which of my cats is on the tree?", KNOWN, ["the owner says: Daisy on the tree."], pets) == ""
     n = metacog.name_note("Is that Milo on the gray cat tree?", KNOWN, [CAT_PHOTO])
     assert n.startswith("[Memory check:") and "Milo" in n and "don't guess" in n
     assert metacog.name_note("How many photos of Milo do I have?", KNOWN, [CAT_PHOTO, CAT_PHOTO]).startswith("[Memory check:")
-    named = "A photo in my \"Cats\" collection. Alex says: Milo on the cat tree. What the photo shows: a tabby cat."
+    named = "A photo in my \"Cats\" collection. the owner says: Milo on the cat tree. What the photo shows: a tabby cat."
     assert metacog.name_note("How many photos of Milo do I have?", KNOWN, [named]) == ""   # a caption names him
     assert metacog.name_note("How many photos of Milo do I have?", KNOWN, []) == ""        # no photos found
     assert metacog.name_note("Tell me about Milo", KNOWN, [CAT_PHOTO]) == ""               # not which/who/how many
@@ -45,8 +45,8 @@ def test_recompute_and_exact_result_in_the_note():
 
 
 def test_count_note_counts_in_code():
-    photos = ["Alex says: A picture of Milo. What the photo shows: a tabby.", "What the photo shows: a calico.",
-              "Alex says: Milo holding Sam with his paw.", "What the photo shows: a lake."]
+    photos = ["the owner says: A picture of Milo. What the photo shows: a tabby.", "What the photo shows: a calico.",
+              "the owner says: Milo holding the loved one with his paw.", "What the photo shows: a lake."]
     n = metacog.count_note("How many photos of Milo do I have?", KNOWN, photos)
     assert "counted exactly: 2 of my 4 photo memories mention Milo" in n
     assert metacog.count_note("How many photos of the lake?", KNOWN, photos) == ""     # not a known name

@@ -1,12 +1,12 @@
-"""Carry your recorded expressions (joy, surprised, sad, angry, bewildered) onto the current face photo.
+"""Carry the owner's recorded expressions (joy, surprised, sad, angry, bewildered) onto the current face photo.
 
-LivePortrait describes a face's expression as keypoint offsets ("exp"). For each feeling we measure how your face
-moved from your relaxed phone photo to the expression (photo, and the strongest frame of the video), then add that
-movement to the current face photo. Everything else about the photo (glasses, beard, background) stays as it is.
+LivePortrait describes a face's expression as keypoint offsets ("exp"). For each feeling we measure how the owner's face
+moved from his relaxed phone photo to the expression (photo, and the strongest frame of the video), then add that
+movement to the current face photo. Glasses, goatee and everything else about the photo stay as they are.
 
 Runs in LivePortrait's own environment:
-  PYTORCH_ENABLE_MPS_FALLBACK=1 ~/EchoPersona/animate/.venv/bin/python face/expression_transfer.py sheet <out_dir> [session]
-  PYTORCH_ENABLE_MPS_FALLBACK=1 ~/EchoPersona/animate/.venv/bin/python face/expression_transfer.py atlas <deltas.json> <out_dir> [base atlas] [feeling,...]
+  PYTORCH_ENABLE_MPS_FALLBACK=1 ~/Echo/animate/.venv/bin/python face/expression_transfer.py sheet <out_dir> [session]
+  PYTORCH_ENABLE_MPS_FALLBACK=1 ~/Echo/animate/.venv/bin/python face/expression_transfer.py atlas <deltas.json> <out_dir> [base atlas]
 
 sheet: preview (A photo 60%, B photo 100%, C video peak) per feeling + expression-deltas.json.
 atlas: the current atlas plus one set of frames per chosen feeling (choices in config/face_expressions.json).
@@ -14,13 +14,13 @@ atlas: the current atlas plus one set of frames per chosen feeling (choices in c
 from __future__ import annotations
 
 import json
-import re
-import shutil
 import subprocess
 import sys
 import tempfile
 import time
 from pathlib import Path
+
+import shutil
 
 import cv2
 import numpy as np
@@ -30,37 +30,16 @@ sys.path.insert(0, str(Path(__file__).parent))
 from render_face import (OUT_SIZE, SCALE, VIEW, VISEMES, POSES, Renderer, combine, face_region,  # noqa: E402
                          plan_frames)  # (importing render_face sets up LivePortrait)
 
-CONFIG = Path(__file__).resolve().parent.parent / "config"
-
-
-def dataset_root() -> Path:
-    """dataset_root from config/echo.yaml (this env has no YAML library, and only that one line is needed)."""
-    cfg = CONFIG / "echo.yaml"
-    m = re.search(r"""^dataset_root:\s*["']?([^"'#\n]+?)["']?\s*(?:#.*)?$""", cfg.read_text(), re.M) if cfg.exists() else None
-    return Path(m.group(1)).expanduser() if m else Path("/Volumes/External storage/EchoPersona-Data")
-
-
-def newest_atlas(face: Path) -> Path:
-    done = [p for p in face.glob("atlas-v*") if re.fullmatch(r"atlas-v\d+", p.name) and (p / "atlas.json").exists()]
-    return max(done, key=lambda p: int(p.name[7:]))
-
-
-def relaxed_photo(phone: Path) -> Path:
-    """The newest Collector "Photo: straight on" take: you relaxed, looking at the camera."""
-    for meta in sorted(phone.glob("*/take-*.json"), reverse=True):
-        if json.loads(meta.read_text()).get("task_id") == "photo-straight" and meta.with_suffix(".jpg").exists():
-            return meta.with_suffix(".jpg")
-    sys.exit('No relaxed photo yet: record a Collector session with "Photo: straight on" first.')
-
-
-DATA = dataset_root()
-CURRENT = newest_atlas(DATA / "derived" / "face")              # the atlas the new feelings are added to
-SESSION = max((DATA / "raw" / "phone").glob("*"), default=None)   # newest phone session (default for "sheet")
-CHOICES = CONFIG / "face_expressions.json"
+DATA = Path("/Volumes/External storage/EchoPersona-Data")
+SOURCE = DATA / "derived/face/atlas-v5/source-working.jpg"     # the face Echo has now (unchanged)
+NEUTRAL = DATA / "raw/phone/20261029-070820/take-001.jpg"     # the owner relaxed, looking at the camera
+SESSION = DATA / "raw/phone/20261029-075901"                  # his expression session (default)
+CURRENT = DATA / "derived/face/atlas-v5"                       # the atlas the new feelings are added to
+CHOICES = Path(__file__).parent.parent / "config" / "face_expressions.json"
 EMOTIONS = ["joy", "surprised", "sad", "angry", "bewildered"]
 LIPS = [6, 12, 14, 17, 19, 20]   # LivePortrait's lip keypoints; the rest of the face keeps the full expression
-# How much of the recorded mouth to keep. While talking, the mouth shapes follow the voice (a carried-over open
-# mouth can make every feeling look "wide open"). Overridable per feeling in config/face_expressions.json.
+# How much of the recorded mouth to keep. While talking, the mouth shapes follow the voice (the owner, 2026-10-29: a
+# carried-over open mouth made every feeling look "wide open"). Overridable per feeling in config/face_expressions.json.
 MOUTH_REST, MOUTH_TALKING = 0.5, 0.0
 
 
@@ -132,8 +111,8 @@ def label(tile, text):
     return tile
 
 
-def own_tile(img):
-    """Your own phone photo, cropped to your face for comparison."""
+def owner_tile(img):
+    """the owner's own phone photo, cropped to his face for comparison."""
     h, w = img.shape[:2]
     s = int(min(h, w) * 0.75)
     cy, cx = int(h * 0.42), w // 2
@@ -142,12 +121,11 @@ def own_tile(img):
 
 def sheet(out: Path, session: Path = SESSION):
     out.mkdir(parents=True, exist_ok=True)
-    r = Renderer(CURRENT / "source-working.jpg", out / "work")
+    r = Renderer(SOURCE, out / "work")
     x = Expressions(r)
-    neutral_photo = relaxed_photo(DATA / "raw" / "phone")
-    neutral = x.exp(cv2.imread(str(neutral_photo)))
+    neutral = x.exp(cv2.imread(str(NEUTRAL)))
     rows, deltas = [], {}
-    base = label(face_region(x.render(None), r), "Avatar now")
+    base = label(face_region(x.render(None), r), "Echo now")
     for name in EMOTIONS:
         photo, video = takes(name, session)
         if not photo or not video:
@@ -158,7 +136,7 @@ def sheet(out: Path, session: Path = SESSION):
         d_video, vimg = x.video_peak(video, neutral)
         deltas[name] = {"photo": d_photo.numpy().tolist(), "video": d_video.numpy().tolist()}
         rows.append(np.hstack([
-            label(own_tile(pimg), f"You: {name}"),
+            label(owner_tile(pimg), f"the owner: {name}"),
             base.copy(),
             label(face_region(x.render(d_photo, 0.6), r), "A: photo 60%"),
             label(face_region(x.render(d_photo, 1.0), r), "B: photo 100%"),
@@ -166,7 +144,7 @@ def sheet(out: Path, session: Path = SESSION):
         ]))
         print(f"  {name} done", flush=True)
     cv2.imwrite(str(out / "expressions-sheet.jpg"), np.vstack(rows), [cv2.IMWRITE_JPEG_QUALITY, 85])
-    (out / "expression-deltas.json").write_text(json.dumps({"neutral": str(neutral_photo), "session": str(session),
+    (out / "expression-deltas.json").write_text(json.dumps({"neutral": str(NEUTRAL), "session": str(session),
                                                             "deltas": deltas}))
     print("sheet:", out / "expressions-sheet.jpg", flush=True)
 

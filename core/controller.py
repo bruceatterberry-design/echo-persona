@@ -18,7 +18,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from core import browser, people, tools
+from core import browser, tools
 
 THINK_BUDGET_S = 10.0   # the owner, 2026-11-01: the most a hard question may "think" before answering (used from Stage 4)
 
@@ -40,10 +40,10 @@ _LOGIC = re.compile(r"\bif\b.+\bthen\b|\bif\b.{3,80}\b(?:what|how|who|which|when
 _THINK = re.compile(r"^\s*(?:why|explain|compare|figure out|work out|help me (?:decide|plan|figure|think|work out)|"
                     r"what (?:are|would be) the (?:pros|cons|steps|options|differences?)|should i|plan (?:a|my|our|the)|"
                     r"what(?:'s| is) the (?:best|difference))\b|\bpros and cons\b|\bstep by step\b|\btrade-?offs?\b", re.I)
-_MEMORY = re.compile(r"\b(?:do you )?remember\b|\bwhat happened\b|\bwho (?:is|was|are|were)\b|\btell me about\b|\bwhat do you know about\b|"
-                     r"\b(?:when|where) did (?:i|we|you|he|she|they)\b|\blast (?:time|week|weekend|year|month|"
+_MEMORY = re.compile(r"\b(?:do you )?remember\b|\bwhat happened\b|\b(?:owner|loved_one)\b|\bwho (?:is|was|are|were)\b|\btell me about\b|\bwhat do you know about\b|"
+                     r"\b(?:when|where) did (?:i|we|you|he|she|they|owner|loved_one)\b|\blast (?:time|week|weekend|year|month|"
                      r"summer|christmas)\b|\bour (?:trip|wedding|house|cats?|dog|family|kids?|son|daughter)\b|"
-                     r"\bmy (?:mom|mother|dad|father|brother|sister|wife|husband|son|daughter|"
+                     r"\b(?:owner|loved_one)'s\b|\bmy (?:mom|mother|owner|father|brother|sister|wife|husband|son|daughter|"
                      r"grand\w+|first|favou?rite)\b|\bgrow up\b|\bwhen (?:i|we|you) (?:was|were)\b", re.I)
 _PHONE = re.compile(r"\b(?:my )?(?:contacts?|contact list|phone ?book|phone list|address book)\b|"
                     r"\b(?:send|shoot|write)\b.{0,20}\b(?:a )?(?:text|message)\b|^\W*(?:(?:hey |ok )?echo\W+)?(?:please |can you |could you )?"
@@ -129,8 +129,6 @@ def classify(text: str, known_names: set[str] | frozenset[str] = frozenset()) ->
         why.append("past_talk")
     if asking and _PERSONAL.search(t):
         why.append("personal")
-    if asking and re.search(r"\b(?:" + people.alternation() + r")(?:'s)?\b", low):   # names from this install's settings
-        why.append("household_name")
     words = set(re.findall(r"[a-z][a-z'’-]+", low))
     if asking and known_names and any((n in words) if " " not in n else (n in low) for n in known_names):
         why.append("known_name")

@@ -10,9 +10,9 @@ PUBLIC = "93.184.215.14"
 @pytest.fixture
 def net(monkeypatch):
     """Fake DNS + fake internet. routes: url -> httpx.Response or callable."""
-    dns = {"example.org": [PUBLIC], "evil.example": [PUBLIC], "inside.example": ["192.168.1.20"],
+    dns = {"example.org": [PUBLIC], "evil.example": [PUBLIC], "inside.example": ["192.168.0.10"],
            "tail.example": ["100.101.102.103"], "mixed.example": [PUBLIC, "127.0.0.1"], "v6local.example": ["::1"],
-           "mapped.example": ["::ffff:10.0.0.1"]}
+           "mapped.example": ["::ffff:10.0.0.2"]}
     routes: dict[str, httpx.Response] = {}
     seen: list[str] = []
 
@@ -39,7 +39,7 @@ def html(body, title="T"):
 
 @pytest.mark.parametrize("url", [
     "http://localhost:8765/health", "http://127.0.0.1:8765/", "http://[::1]/", "http://0.0.0.0/",
-    "http://169.254.169.254/latest/meta-data", "http://192.168.1.1/", "http://10.0.0.5/", "http://100.64.0.1/",
+    "http://169.254.169.254/latest/meta-data", "http://192.168.0.10/", "http://10.0.0.5/", "http://100.64.0.1/",
     "http://inside.example/", "http://tail.example/", "http://mixed.example/", "http://v6local.example/",
     "http://mapped.example/", "http://echo.local/", "http://mac.tail1234.ts.net/",
     "file:///etc/passwd", "ftp://example.org/x", "javascript:alert(1)", "https://user:pw@example.org/"])

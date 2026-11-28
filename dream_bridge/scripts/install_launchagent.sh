@@ -4,7 +4,7 @@ set -euo pipefail
 HERE="${0:A:h:h}"
 LABEL=com.echopersona.dreambridge
 LA="$HOME/Library/LaunchAgents"; UIDN=$(id -u)
-mkdir -p "$LA" "${HERE:h}/logs"
+mkdir -p "$LA" "$HOME/Echo/logs"
 cd "$HERE" && uv sync --quiet
 cat > "$LA/$LABEL.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -17,8 +17,8 @@ cat > "$LA/$LABEL.plist" <<PLIST
   <key>KeepAlive</key><true/>
   <key>ThrottleInterval</key><integer>30</integer>
   <key>ProcessType</key><string>Background</string>
-  <key>StandardOutPath</key><string>${HERE:h}/logs/dreambridge.log</string>
-  <key>StandardErrorPath</key><string>${HERE:h}/logs/dreambridge.log</string>
+  <key>StandardOutPath</key><string>$HOME/Echo/logs/dreambridge.log</string>
+  <key>StandardErrorPath</key><string>$HOME/Echo/logs/dreambridge.log</string>
 </dict></plist>
 PLIST
 plutil -lint -s "$LA/$LABEL.plist"

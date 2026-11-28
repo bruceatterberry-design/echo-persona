@@ -11,10 +11,39 @@ import time
 import urllib.request
 from pathlib import Path
 
-LABELS = {"com.echopersona.ollama": "Language model (Ollama)", "com.echopersona.voice": "Cloned voice",
-          "com.echopersona.stt": "Speech recognition (Parakeet)", "com.echopersona.core": "Echo Persona Core"}
-HEALTH = {"com.echopersona.ollama": "http://127.0.0.1:11434/api/version", "com.echopersona.voice": "http://127.0.0.1:8766/health",
-          "com.echopersona.stt": "http://127.0.0.1:8767/health"}
+LABELS = {"com.echopersona.ollama": "Language model (Ollama)", "com.echopersona.voice": "Fallback voice", "com.echopersona.voice-vui": "Echo's voice (Vui)",
+          "com.echopersona.stt": "Speech recognition (Parakeet)", "com.echopersona.core": "Echo Core",
+          "com.echopersona.gateway": "Phone receiver", "com.echopersona.tailscale": "Tailscale (private link to the loved one's phone)"}
+HEALTH = {"com.echopersona.ollama": "http://127.0.0.1:11434/api/version", "com.echopersona.voice": "http://127.0.0.1:8766/health", "com.echopersona.voice-vui": "http://127.0.0.1:8768/health",
+          "com.echopersona.stt": "http://127.0.0.1:8767/health", "com.echopersona.gateway": "http://127.0.0.1:8770/v1/ping"}
+TS_SOCKET = Path(__file__).resolve().parents[1] / "data" / "tailscale" / "tailscaled.sock"
+
+
+
+def tail_lines(path, n: int = 4000, max_bytes: int = 2_000_000) -> list[str]:
+    """The last n lines of a file without reading all of it (11-17 review: the whole log was read to use 4,000 lines; it grows for life)."""
+    with open(path, "rb") as f:
+        f.seek(0, 2)
+        size = f.tell()
+        start = max(0, size - max_bytes)
+        f.seek(start)
+        data = f.read().decode("utf-8", errors="ignore")
+    lines = data.splitlines()
+    if start > 0 and lines:
+        lines = lines[1:]                 # the first line may be cut in half
+    return lines[-n:]
+
+def _tailscale() -> tuple[bool, str]:
+    try:
+        st = json.loads(_run("/opt/homebrew/bin/tailscale", f"--socket={TS_SOCKET}", "status", "--json") or "{}")
+    except json.JSONDecodeError:
+        return False, "not answering"
+    state = st.get("BackendState")
+    if state == "Running":
+        return True, "connected as " + (st.get("Self", {}).get("DNSName") or "").split(".")[0]
+    return False, "needs the owner to sign in" if state == "NeedsLogin" else (state or "not running")
+
+
 def _run(*cmd: str, timeout: int = 10) -> str:
     try:
         return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout
@@ -46,6 +75,8 @@ def services() -> list[dict]:
         l = listed.get(label)
         if label == "com.echopersona.core":
             ok, detail = True, "answering (you're reading this page)"
+        elif label == "com.echopersona.tailscale":
+            ok, detail = _tailscale()
         else:
             h = _get(HEALTH[label])
             ok = bool(h) and (h.get("ok", True) is not False)
@@ -123,7 +154,7 @@ def backups(root: Path, dataset_root: Path) -> dict:
 
 def speed_and_problems(root: Path) -> dict:
     log = root / "logs" / "echo.log"
-    lines = log.read_text(errors="ignore").splitlines()[-4000:] if log.exists() else []
+    lines = tail_lines(log, 4000) if log.exists() else []
     first = [int(m.group(1)) for l in lines if (m := re.search(r"first_token_ms=(\d+)", l))][-30:]
     problems = [re.sub(r"^(\S+ \S+),\d+ ", r"\1 ", l) for l in lines if " WARNING " in l or " ERROR " in l][-8:]
     return {"first_word_ms_median": round(statistics.median(first)) if first else None,
@@ -141,7 +172,7 @@ def report(store, stt, root: Path, dataset_root: Path, pdir: Path) -> dict:
     if not all(s["ok"] for s in sv):
         attention.append("A part of Echo isn't running: see Services.")
     if not m["ssd_connected"]:
-        attention.append("The data folder (dataset_root) isn't available: the cloned voice and face need it.")
+        attention.append("The Samsung SSD isn't connected: the owner's voice and face need it.")
     if m["memory_free_pct"] is not None and m["memory_free_pct"] < 10:
         attention.append("The Mac is low on memory. Quit other apps, or restart the Mac.")
     if m["internal_free_gb"] < 15:
@@ -159,6 +190,6 @@ def report(store, stt, root: Path, dataset_root: Path, pdir: Path) -> dict:
     elif up.get("at") and time.time() - up["at"] > 3 * 86400:
         attention.append("Memory upkeep hasn't run for 3 days.")
     if m["ssd_connected"] and m["ssd_encrypted"] is False:
-        attention.append("The external SSD isn't encrypted (see SECURITY.md).")
+        attention.append("The Samsung SSD isn't encrypted (see SECURITY.md).")
     return {"generated": time.strftime("%Y-%m-%d %H:%M:%S"), "attention": attention, "services": sv, "mac": m,
             "data": d, "backups": b, "speed": sp}

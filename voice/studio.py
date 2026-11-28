@@ -26,7 +26,7 @@ QC_VERSION = "qc-v1"
 MAX_TAKE_BYTES = 60 * 1024 * 1024  # about 10 minutes of 48 kHz 16-bit mono
 SESSION_RE = re.compile(r"^\d{8}-\d{6}$")
 TAKE_RE = re.compile(r"^take-\d{4}$")
-CONSENT_TEXT = ("I, the person named below, authorize these recordings of my voice to be used to create "
+CONSENT_TEXT = ("I, the owner, authorize these recordings of my voice to be used to create "
                 "Echo's voice and personality. They are to be processed locally on my own computer "
                 "and not uploaded to any outside service without my separate permission.")
 
@@ -120,7 +120,7 @@ class Studio:
 
     def _require(self) -> None:
         if not self.available():
-            raise StudioError(f"Dataset drive not found at {self.root}. Is the external SSD plugged in?")
+            raise StudioError(f"Dataset drive not found at {self.root}. Is the Samsung SSD plugged in?")
 
     def _raw(self, session: str) -> Path:
         return self.root / "raw" / "voice" / session

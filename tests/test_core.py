@@ -157,30 +157,25 @@ def test_stage_directions_become_expressions(pieces, spoken, expr):
 
 
 @pytest.mark.parametrize("pieces,expected", [
-    (["Goodnight, Sam. Sweet dreams."], "Goodnight. Sweet dreams."),
-    (["Don't worry, Sa", "m, I'm here to help."], "Don't worry, I'm here to help."),
-    (["It's my pleasure, Sam", "."], "It's my pleasure."),
-    (["Sam, that's a lovely idea."], "That's a lovely idea."),
-    (["Okay. Sam, ", "let's check the fridge."], "Okay. Let's check the fridge."),
-    (["I love Sam's garden."], "I love Sam's garden."),
-    (["Sam and I went to the lake."], "Sam and I went to the lake."),
-    (["We can ask Sam later."], "We can ask Sam later."),
+    (["Goodnight, the loved one. Sweet dreams."], "Goodnight. Sweet dreams."),
+    (["Don't worry, Lo", "ri, I'm here to help."], "Don't worry, I'm here to help."),
+    (["It's my pleasure, the loved one", "."], "It's my pleasure."),
+    (["the loved one, that's a lovely idea."], "That's a lovely idea."),
+    (["Okay. the loved one, ", "let's check the fridge."], "Okay. Let's check the fridge."),
+    (["I love the loved one's garden."], "I love the loved one's garden."),
+    (["the loved one and I went to the lake."], "the loved one and I went to the lake."),
+    (["We can ask the loved one later."], "We can ask the loved one later."),
 ])
 def test_name_only_dropped_when_addressing(pieces, expected):
-    p = StreamParser(allow_name=False, name="Sam")
+    p = StreamParser(allow_name=False)
     out = "".join(p.feed(x) for x in pieces)
     p.finish(); out += p.leftover
     assert " ".join(out.split()) == expected
 
 
 def test_name_kept_when_allowed():
-    p = StreamParser(allow_name=True, name="Sam")
-    assert "".join(p.feed(x) for x in ["Goodnight, Sam."]) + (p.finish() and p.leftover) == "Goodnight, Sam."
-
-
-def test_no_name_set_keeps_everything():
-    p = StreamParser(allow_name=False)
-    assert "".join(p.feed(x) for x in ["Goodnight, Sam."]) + (p.finish() and p.leftover) == "Goodnight, Sam."
+    p = StreamParser(allow_name=True)
+    assert "".join(p.feed(x) for x in ["Goodnight, the loved one."]) + (p.finish() and p.leftover) == "Goodnight, the loved one."
 
 
 def test_status_report_shape(tmp_path):
@@ -188,7 +183,7 @@ def test_status_report_shape(tmp_path):
     r = client.get("/api/status").json()
     assert {"attention", "services", "mac", "data", "backups", "speed"} <= set(r)
     assert any(s["label"] == "com.echopersona.core" for s in r["services"])
-    assert "ECHO STATUS" in client.get("/status.html").text
+    assert "SWEETIE STATUS" in client.get("/status.html").text
 
 
 def test_say_test_route_streams_cues_to_window(tmp_path):

@@ -19,19 +19,14 @@ import time
 from dataclasses import dataclass
 from typing import Callable
 
-from core import people
-
 PRAISE = r"(?:wonderful|great|lovely|nice|good|exciting|amazing|special|kind|fantastic|beautiful|clever|fun)"
-def stock_opening() -> re.Pattern:
-    """"That's wonderful, <name>;" / "That sounds great." / "It's so nice to hear." (names from core/people.py)."""
-    n = people.alternation()
-    return re.compile(r"^\W*(?:\[[a-z]+\]\s*)?(?:(?:that(?:'s|’s| is| was| sounds| must be)|what an?|oh|ah|wow)\b"
-                      r"[^.;!?\n]{0,30}\b(?:" + PRAISE[3:-1] + "|" + n + r")\b|"
-                      r"(?:it(?:'s|’s| is| sounds)) (?:so |really |very )?" + PRAISE + r"(?: (?:news|to hear))?[,.;!]|"
-                      r"i'?m (?:so )?glad[^.;!?\n]{0,20}\b(?:" + n + r")\b)", re.I)
+STOCK_OPENING = re.compile(r"^\W*(?:\[[a-z]+\]\s*)?(?:(?:that(?:'s|’s| is| was| sounds| must be)|what an?|oh|ah|wow)\b"
+                           r"[^.;!?\n]{0,30}\b(?:" + PRAISE[3:-1] + r"|owner|loved_one|owner)\b|"
+                           r"(?:it(?:'s|’s| is| sounds)) (?:so |really |very )?" + PRAISE + r"(?: (?:news|to hear))?[,.;!]|"
+                           r"i'?m (?:so )?glad[^.;!?\n]{0,20}\b(?:owner|loved_one|owner)\b)", re.I)
 SHORT_MSG = re.compile(r"^\W*(?:ok(?:ay)?|thanks?|thank you|yes|yeah|yep|no|nope|goodnight|good night|cool|great|"
                        r"alright|all right|sure|got it|sounds good)\W*$", re.I)
-OLD_TOPIC = re.compile(r"\b(?:weather|forecast|cat videos?)\b", re.I)
+OLD_TOPIC = re.compile(r"\b(?:weather|Riverside|forecast|cat videos?)\b", re.I)
 NARRATE = re.compile(r"^\W*(?:\[[a-z]+\]\s*)?(?:it sounds like|so you'?re saying|you(?:'re| are) saying|you mentioned|"
                      r"it seems like you)\b", re.I)
 TEST_TURN = re.compile(r"\btesting\b", re.I)   # my own checks ("This is the owner, testing…") are not real conversation
@@ -58,7 +53,7 @@ class Check:
 
 CHECKS = [
     Check("stock_opening", "vary how I begin", lambda u, a, e: True,
-          lambda u, a, e: bool(stock_opening().search(a)), "opens with a stock phrase + a name (\"That's wonderful, <name>;\")"),
+          lambda u, a, e: bool(STOCK_OPENING.search(a)), "opens with a stock phrase + a name (\"That's wonderful, the owner;\")"),
     Check("short_reply", "match my length", lambda u, a, e: bool(SHORT_MSG.match(said(u))),
           lambda u, a, e: len(sentences(a)) > 2, "answers \"okay\" / \"thanks\" with more than two sentences"),
     Check("question_ending", "end every reply with a question", lambda u, a, e: True,

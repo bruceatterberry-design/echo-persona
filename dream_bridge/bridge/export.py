@@ -2,7 +2,7 @@
 
 - Opens Echo's databases READ-ONLY (sqlite URI mode=ro). Never writes to Echo.
 - Off until the owner says "all systems go" (data/dream-bridge/export.json {"enabled": true}).
-- Never sends: hidden memories, classroom/student data (FERPA), audio, photos (only their text
+- Never sends: hidden memories, classroom/student data (the loved one's students, FERPA), audio, photos (only their text
   descriptions), face/voice data, sources/file paths, secrets.
 - Rotates: memories that are new or changed since they were last sent go first, then the longest-unsent ones,
   so dream cycles don't repeat the same batch.
@@ -20,11 +20,12 @@ from pathlib import Path
 from . import store
 
 MAX_MEMORIES = 60
-PRIVATE_WORDS = re.compile(r"\b(students?|pupils?|ieps?|classrooms?|lesson plans?|ferpa|infinite campus|teacher tools?)\b", re.I)
+PRIVATE_WORDS = re.compile(r"\b(students?|pupils?|ieps?|classrooms?|lesson plans?|ferpa|infinite campus|teacher tools?|"
+                           r"suicid\w*|self[- ]?harm\w*|overdos\w*|988|crisis (?:line|lifeline|text)|kill(?:ing)? myself|end(?:ing)? my (?:own )?life)\b", re.I)
 
 
 def _db(name: str) -> Path:
-    return store.ECHO_DIR / "data" / name
+    return store.SWEETIE / "data" / name
 
 
 def _ro(path: Path) -> sqlite3.Connection:
@@ -164,7 +165,7 @@ def open_questions() -> list[str]:
 
 
 def interests() -> list[str]:
-    p = store.ECHO_DIR / "config" / "music.json"
+    p = store.SWEETIE / "config" / "music.json"
     try:
         m = json.loads(p.read_text())
     except Exception:

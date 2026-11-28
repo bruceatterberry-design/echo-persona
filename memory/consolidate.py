@@ -8,7 +8,7 @@ One run, in order (each step is safe to repeat; nothing is deleted, nothing is c
   3. repeats:    memories that say nearly the same thing (cosine ≥ REPEAT_MIN, same kind, not conversation notes:
                  notes from different conversations are often worded alike) are marked "repeats" for review.
                  They are *not* hidden: the owner decides.
-  4. support:    the same fact found in several memories (Sam is_a nurse ×3) is counted, not stored again.
+  4. support:    the same fact found in several memories (the loved one is_a teacher ×3) is counted, not stored again.
   5. conflicts:  facts that can only have one answer (married_to, lives_in, from, first_job, created_by) with
                  different answers for the same person → the local model judges the two memories → possible
                  contradictions go to the existing review list ("Keep 1 / Keep 2 / Both are true").
@@ -135,7 +135,7 @@ def fact_conflicts(store: MemoryStore, judge, max_judge: int = 10) -> tuple[int,
             for g in facts[i + 1:]:
                 x, y = norm(f["obj"] or ""), norm(g["obj"] or "")
                 if f["memory_id"] == g["memory_id"] or not x or not y or x in y or y in x:
-                    continue   # same answer, or one is just more detailed ("Springfield" / "12 Oak Street in Springfield")
+                    continue   # same answer, or one is just more detailed ("Riverside" / "1109 Maple Street in Riverside")
                 a, b = sorted((f["memory_id"], g["memory_id"]))
                 key = f"{a}-{b}"
                 if key in checked or judged >= max_judge:

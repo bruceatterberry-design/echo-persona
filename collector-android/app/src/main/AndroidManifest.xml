@@ -8,7 +8,7 @@
     <uses-feature android:name="android.hardware.camera.front" android:required="false" />
 
     <application
-        android:label="Echo Persona Collector"
+        android:label="Echo Collector"
         android:allowBackup="false"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity

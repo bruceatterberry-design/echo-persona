@@ -13,6 +13,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from core import web
@@ -67,6 +68,38 @@ def guard():
     return route, stats
 
 
+# 11-17 review (item 1, item 15): the request filter above only sees ordinary HTTP(S) requests. WebSockets never reached it, and WebRTC can talk to local addresses by itself.
+# So: no WebSockets at all, WebRTC off for non-proxied UDP, and a smaller JavaScript heap for the hostile page.
+BROWSER_ARGS = ["--disable-extensions", "--no-first-run", "--disable-sync",
+                "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--webrtc-ip-handling-policy=disable_non_proxied_udp",
+                "--js-flags=--max-old-space-size=256"]
+
+
+def proxy_enabled() -> bool:
+    """The egress proxy switch (core/egress_proxy.py): ECHO_BROWSER_PROXY=1/0, else "browser_proxy" in config/evolution.json. Off unless switched on."""
+    import json
+    import os
+    env = os.environ.get("ECHO_BROWSER_PROXY")
+    if env is not None:
+        return env.strip().lower() in ("1", "on", "true", "yes")
+    try:
+        return bool(json.loads((Path(__file__).resolve().parents[1] / "config" / "evolution.json").read_text()).get("browser_proxy"))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def proxy_args(port: int) -> list[str]:
+    """Chrome must send everything through the proxy (even loopback), may not use QUIC (it bypasses proxies) and may not resolve names itself."""
+    return [f"--proxy-server=http://127.0.0.1:{port}", "--proxy-bypass-list=<-loopback>", "--disable-quic",
+            "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1"]
+
+
+def harden(ctx, route) -> None:
+    """Everything that must be in place before a page runs: the request filter, and a refusal of every WebSocket (the filter does not see those)."""
+    ctx.route("**/*", route)
+    ctx.route_web_socket("**/*", lambda ws: ws.close())
+
+
 def render(url: str) -> tuple[str, str]:
     """(html, final address) after the page's scripts have run. Raises web.UnsafeAddress / web.FetchError."""
     url = web.normalise(url)
@@ -77,17 +110,30 @@ def render(url: str) -> tuple[str, str]:
         raise web.FetchError("the full browser isn't installed") from None
     t0 = time.perf_counter()
     route, stats = guard()
+    proxy = None
+    if proxy_enabled():
+        from core.egress_proxy import EgressProxy
+        proxy = EgressProxy().start()
+    try:
+        html, final = _render_with(url, route, stats, proxy, t0, PWError, sync_playwright)
+    finally:
+        if proxy is not None:
+            log.info("egress proxy: %s", proxy.stats)
+            proxy.stop()
+    return html, final
+
+
+def _render_with(url, route, stats, proxy, t0, PWError, sync_playwright):
     with _lock, sync_playwright() as pw:
         try:
-            browser = pw.chromium.launch(channel="chrome", headless=True,
-                                         args=["--disable-extensions", "--no-first-run", "--disable-sync"])
+            browser = pw.chromium.launch(channel="chrome", headless=True, args=BROWSER_ARGS + (proxy_args(proxy.port) if proxy else []))
         except PWError:
             raise web.FetchError("I couldn't start the full browser (is Google Chrome installed?)") from None
         try:
             ctx = browser.new_context(accept_downloads=False, service_workers="block", permissions=[],
                                       user_agent=web.USER_AGENT, java_script_enabled=True)
 
-            ctx.route("**/*", route)
+            harden(ctx, route)
             page = ctx.new_page()
             ctx.on("page", lambda p: p.close())   # any further window (pop-ups) is closed at once
             page.on("dialog", lambda d: d.dismiss())

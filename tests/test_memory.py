@@ -25,12 +25,12 @@ def test_save_retrieve_update_forget(store):
 
 
 def test_correction_marks_confirmed(store):
-    m = store.save(Memory(content="The owner likes tea.", status="inferred", confidence=0.4))
-    c = store.correct(m.id, "The owner prefers coffee, not tea.")
+    m = store.save(Memory(content="the owner likes tea.", status="inferred", confidence=0.4))
+    c = store.correct(m.id, "the owner prefers coffee, not tea.")
     assert (c.status, c.confidence, c.source) == ("confirmed", 1.0, "owner:correction")
     assert store.search("coffee")[0].id == m.id
     assert store.search("tea")[0].id == m.id  # FTS index follows updates
-    store.correct(m.id, "The owner prefers coffee.")
+    store.correct(m.id, "the owner prefers coffee.")
     assert store.search("tea") == []
 
 
@@ -66,7 +66,7 @@ def test_export_backup_restore(tmp_path, store):
 def test_relevant_uses_search_when_large(store):
     for i in range(45):
         store.save(Memory(content=f"filler memory number {i}"))
-    store.save(Memory(content="The owner loves fishing on Saturdays."))
+    store.save(Memory(content="the owner loves fishing on Saturdays."))
     got = store.relevant("do I like fishing?")
     assert any("fishing" in m.content for m in got) and len(got) <= 12
 
@@ -226,13 +226,13 @@ def test_life_memory_fields_persist_and_show_in_prompt(tmp_path):
     p = tmp_path / "m.sqlite"
     s1 = MemoryStore(p)
     s1.save(Memory(kind="memory", content="We caught a huge catfish at the lake.", period="childhood",
-                   when_text="summer 1974", year=1974, people="Dad", place="the lake", told_by="owner"))
+                   when_text="summer 1974", year=1974, people="the owner", place="the lake", told_by="owner"))
     s1.close()
     m = MemoryStore(p).all()[0]
-    assert (m.kind, m.period, m.year, m.people) == ("memory", "childhood", 1974, "Dad")
+    assert (m.kind, m.period, m.year, m.people) == ("memory", "childhood", 1974, "the owner")
     line = format_for_prompt([m])
-    assert "childhood, summer 1974, with Dad, at the lake" in line and "told by" not in line   # the owner is the default teller
-    assert "told by loved one" in format_for_prompt([m.model_copy(update={"told_by": "loved_one"})])
+    assert "childhood, summer 1974, with the owner, at the lake" in line and "told by" not in line   # the owner is the default teller
+    assert "told by the loved one" in format_for_prompt([m.model_copy(update={"told_by": "loved_one"})])
 
 
 def test_bad_period_rejected():
@@ -391,11 +391,11 @@ class FakeEmbedder(Embedder):
 
 def test_vectors_made_once_remade_after_edit_and_hidden_on_forget(store):
     e = FakeEmbedder()
-    a = store.save(Memory(content="The owner has two dogs, Max and Ruby."))
-    store.save(Memory(content="Sam loves her mom's apple pie."))
+    a = store.save(Memory(content="the owner has two cats, Milo and Daisy."))
+    store.save(Memory(content="the loved one loves her mom's apple pie."))
     assert e.index(store) == 2 and e.index(store) == 0
     import time as _t; _t.sleep(0.01)
-    store.correct(a.id, "The owner has two dogs, Max and Ruby, and a cat.")
+    store.correct(a.id, "the owner has two cats, Milo and Daisy, and a dog.")
     assert [m.id for m in store.needs_vectors(e.model)] == [a.id] and e.index(store) == 1
     assert store.needs_vectors("another-model")                         # model changed → all remade
     q = e._embed(["cats"])[0]
@@ -409,8 +409,8 @@ def test_vectors_made_once_remade_after_edit_and_hidden_on_forget(store):
 
 def test_by_meaning_finds_without_shared_words(store):
     e = FakeEmbedder()
-    cats = store.save(Memory(content="The owner has two dogs, Max and Ruby."))
-    pie = store.save(Memory(content="Sam loves her mom's apple pie."))
+    cats = store.save(Memory(content="the owner has two cats, Milo and Daisy."))
+    pie = store.save(Memory(content="the loved one loves her mom's apple pie."))
     e.index(store)
     assert store.search("Do you have any pets?") == []                 # keywords miss it
     assert store.by_meaning(e.query("Do you have any pets?"), e.model, 1)[0][0].id == cats.id
@@ -427,7 +427,7 @@ def test_embedder_down_returns_none_and_counts():
 def test_prompt_gets_notes_found_by_meaning(tmp_path):
     import core.server as srv
     store = MemoryStore(tmp_path / "m.sqlite")
-    note = store.save(Memory(content="On Tuesday Sam told me about her mom's apple pie.", kind="summary", status="inferred"))
+    note = store.save(Memory(content="On Tuesday the loved one told me about her mom's apple pie.", kind="summary", status="inferred"))
     for i in range(4):   # newer notes: these are in the prompt anyway
         store.save(Memory(content=f"On Wednesday we talked about item {i} {'x' * i}.", kind="summary", status="inferred"))
     e = FakeEmbedder(); e.index(store)
@@ -468,13 +468,13 @@ def test_forget_hides_and_restore_brings_back(store):
 
 
 def test_edits_and_corrections_keep_history(store):
-    m = store.save(Memory(content="Sam works at the clinic.", status="inferred", confidence=0.6, source="auto:x"))
+    m = store.save(Memory(content="the loved one teaches second grade.", status="inferred", confidence=0.6, source="auto:x"))
     store.update(m.id, kind="fact", people="the loved one")
-    store.correct(m.id, "Sam works at the hospital.")
+    store.correct(m.id, "the loved one teaches special education.")
     h = store.history(m.id)
     assert [v["action"] for v in h] == ["create", "edit", "correct"]
-    assert h[-1]["before"]["content"] == "Sam works at the clinic."   # the old wording is never lost
-    assert h[-1]["after"]["content"] == "Sam works at the hospital." and h[-1]["after"]["status"] == "confirmed"
+    assert h[-1]["before"]["content"] == "the loved one teaches second grade."   # the old wording is never lost
+    assert h[-1]["after"]["content"] == "the loved one teaches special education." and h[-1]["after"]["status"] == "confirmed"
     assert h[1]["after"]["people"] == "the loved one" and h[0]["by"] == "auto:x"
 
 
@@ -517,8 +517,8 @@ def test_old_database_gets_hidden_column_after_a_backup(tmp_path):
 
 
 def test_backup_restore_round_trip_loses_nothing(store, tmp_path):
-    m = store.save(Memory(content="Echo's name was Max until October 2026."))
-    store.correct(m.id, "Echo was called Max until October 30, 2026.")
+    m = store.save(Memory(content="Echo's name was Echo until October 2026."))
+    store.correct(m.id, "Echo was called Echo until October 30, 2026.")
     h = store.save(Memory(content="Something to forget.")); store.forget(h.id)
     for i in range(5):
         store.add_turn("user", f"hello {i}")

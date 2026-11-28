@@ -2,7 +2,7 @@
 
 A web search (the same DuckDuckGo search Echo uses for questions) plus, if the results' summaries don't show a number,
 a read of the top pages. The number seen most often (earlier results count more) wins. the owner sees the place, the
-number and the website it came from, and approves before anything is dialed. Searches near home (config/home.json)
+number and the website it came from, and approves before anything is dialed. Searches near home (Riverside, Ohio)
 unless he names a town.
 """
 from __future__ import annotations
@@ -11,18 +11,15 @@ import re
 from collections import Counter
 from urllib.parse import urlsplit
 
-from echolink import home as _home
-
-HOME = _home.load()["name"]   # config/home.json; blank = search without a town
+HOME = "Riverside, KY"
 PHONE = re.compile(r"(?<!\d)(?:\+?1[\s.-]?)?\(?([2-9]\d{2})\)?[\s.-]?(\d{3})[\s.-]?(\d{4})(?!\d)")
-PLACE_WORDS = re.compile(r"\b(?:in|near|at|on)\s+[A-Z][a-z]+|\b(?:AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|"
-                         r"Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|Florida|Georgia|Hawaii|Idaho|Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|Maine|Maryland|Massachusetts|Michigan|Minnesota|Mississippi|Missouri|Montana|Nebraska|Nevada|New Hampshire|New Jersey|New Mexico|New York|North Carolina|North Dakota|Ohio|Oklahoma|Oregon|Pennsylvania|Rhode Island|South Carolina|South Dakota|Tennessee|Texas|Utah|Vermont|Virginia|Washington|West Virginia|Wisconsin|Wyoming)\b|"
+PLACE_WORDS = re.compile(r"\b(?:in|near|at|on)\s+[A-Z][a-z]+|\b(?:KY|TN|MO|IL|AR|Ohio|Tennessee|Missouri|Illinois)\b|"
                          r"\b\d{5}\b")
 
 
 def query_for(what: str) -> str:
     w = re.sub(r"\s+", " ", what or "").strip(" .?!")
-    if HOME and not PLACE_WORDS.search(w):
+    if not PLACE_WORDS.search(w):
         w += f" {HOME}"
     return f"{w} phone number"
 
@@ -42,6 +39,19 @@ def find_number(what: str, search=None, read=None) -> dict:
             return read_page(url, max_chars=15000).text
     q = query_for(what)
     hits = search(q, limit=8)
+    try:   # 2026-11-11 (the owner): "use 411": the phone directories first, then the open web
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(3) as ex:
+            dirs = list(ex.map(lambda sn: search(f"{q} site:{sn[0]}", limit=sn[1]),
+                               [("411.com", 3), ("yellowpages.com", 4), ("whitepages.com", 2)]))
+        seen, merged = set(), []
+        for h in [x for grp in dirs for x in grp] + hits:
+            if h.url not in seen:
+                seen.add(h.url)
+                merged.append(h)
+        hits = merged[:10]
+    except Exception:  # noqa: BLE001
+        pass
     score: Counter = Counter()
     where: dict[str, tuple[str, str]] = {}
     for rank, h in enumerate(hits):

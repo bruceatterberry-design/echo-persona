@@ -1,5 +1,5 @@
 """Errands: things the owner asks Echo to do for him on his device ("text the loved one I'll be late and remind me at 5 to call
-Joe"). Echo PREPARES them; the owner approves each with one tap on the device (nothing reaches another person, a
+Mike"). Echo PREPARES them; the owner approves each with one tap on the device (nothing reaches another person, a
 business or his calendar without that tap). Money is never spent: purchases/payments are refused.
 
 Only on a linked device (the device does the actions with its own apps; contacts stay there). A short JSON-only call to
@@ -7,6 +7,7 @@ the same local model turns the request into a list; ordinary chat never pays for
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import time
@@ -51,9 +52,6 @@ Examples (if today were Monday 2026-01-05, 10:00):
 "what's the weather?" -> {{"errands": []}}
 JSON only."""
 
-from echolink.owner import personalise  # noqa: E402
-PROMPT = personalise(PROMPT)
-
 
 def looks_like_errand(text: str) -> bool:
     return bool(TRIGGER.search(text or ""))
@@ -63,8 +61,26 @@ def wants_money(text: str) -> bool:
     return bool(MONEY.search(text or ""))
 
 
+class Errands(list):
+    """The prepared errands, plus what could NOT be prepared (11-17 review: input past 1,500 characters, errands past six, and incomplete ones were dropped silently)."""
+    dropped = 0          # asked for but incomplete or impossible (no time for a reminder, a date that does not exist, a text with no words...)
+    truncated = False    # the request was too long, or held more than six errands: something was not prepared
+
+
+MAX_ERRANDS, MAX_INPUT = 6, 1500
+
+
+def _real_when(w: re.Match) -> str | None:
+    """A date and time that really exist, as 'YYYY-MM-DD HH:MM' (2026-99-99 99:99 does not)."""
+    try:
+        d = time.strptime(f"{w[1]} {int(w[2]):02d}:{w[3]}", "%Y-%m-%d %H:%M")
+    except ValueError:
+        return None
+    return time.strftime("%Y-%m-%d %H:%M", d)
+
+
 def clean(items) -> list[dict]:
-    out = []
+    out = Errands()
     for e in items if isinstance(items, list) else []:
         if not isinstance(e, dict) or e.get("kind") not in KINDS:
             continue
@@ -73,15 +89,21 @@ def clean(items) -> list[dict]:
             v = re.sub(r"\s+", " ", str(e.get(k) or "")).strip()[:n]
             if v:
                 x[k] = v
-        if (w := re.match(r"(\d{4}-\d{2}-\d{2})[ T](\d{1,2}):(\d{2})", str(e.get("when") or "").strip())):
-            x["when"] = f"{w[1]} {int(w[2]):02d}:{w[3]}"          # "2026-11-17T15:00:00" → "2026-11-17 15:00"
+        if (w := re.match(r"(\d{4}-\d{2}-\d{2})[ T](\d{1,2}):(\d{2})", str(e.get("when") or "").strip())) and (ok := _real_when(w)):
+            x["when"] = ok                                        # "2026-11-17T15:00:00" → "2026-11-17 15:00", and only if that moment exists
         else:
             x.pop("when", None)
-        need = {"text": ("to",), "call": ("to",), "reminder": ("body",), "calendar": ("title",), "email": ("to",),
+        need = {"text": ("to", "body"), "call": ("to",), "reminder": ("body", "when"), "calendar": ("title", "when"), "email": ("to",),
                 "directions": ("place",), "note": ("body",)}[x["kind"]]
         if all(x.get(k) for k in need):
             out.append(x)
-    return out[:6]
+        else:
+            out.dropped += 1
+    if len(out) > MAX_ERRANDS:
+        out.dropped += len(out) - MAX_ERRANDS
+        out.truncated = True
+        del out[MAX_ERRANDS:]
+    return out
 
 
 async def extract(backend, text: str, now: float | None = None) -> list[dict]:
@@ -93,14 +115,22 @@ async def extract(backend, text: str, now: float | None = None) -> list[dict]:
     t = time.localtime(base)
     days = ", ".join(time.strftime("%A %Y-%m-%d", time.localtime(base + 86400 * i)) for i in range(1, 8))
     msgs = [{"role": "system", "content": PROMPT.format(now=time.strftime("%A %Y-%m-%d %H:%M", t), days=days)},
-            {"role": "user", "content": text[:1500]}]
+            {"role": "user", "content": text[:MAX_INPUT]}]
     body = backend._body(msgs, stream=False, format=SCHEMA)
     body["options"] = {**body.get("options", {}), "temperature": 0}
     body["think"] = False
-    r = await client.post("/api/chat", json=body)
+    host = getattr(client, "base_url", None)
+    if host:     # 11-17 review: a model that cannot do structured output (qwen3.5 on Ollama's MLX engine) failed here; chat_post retries without "format"
+        from core.llm import chat_post
+        r = await asyncio.to_thread(chat_post, str(host).rstrip("/"), body, 90)
+    else:
+        r = await client.post("/api/chat", json=body)
     r.raise_for_status()
     try:
-        return first_name_greeting(dictated(text, clean(json.loads(r.json()["message"]["content"]).get("errands"))))
+        got = dictated(text, first_name_greeting(clean(json.loads(r.json()["message"]["content"]).get("errands"))))     # greeting fix first: it must never touch his own dictated words
+        if len(text) > MAX_INPUT:
+            got.truncated = True
+        return got
     except (json.JSONDecodeError, KeyError, AttributeError):
         return []
 
@@ -111,7 +141,7 @@ SAYING = re.compile(r"\b(?:saying|that says|which says)\b[:,]?\s*(.+?)(?:\s+and 
 
 
 def first_name_greeting(items: list[dict]) -> list[dict]:
-    """'Hello Danny Ruiz, this is Echo' → 'Hello Danny, this is Echo' (people greet with the first name)."""
+    """'Hello Riley Ortiz, this is Echo' → 'Hello Riley, this is Echo' (people greet with the first name)."""
     for e in items:
         if e["kind"] == "text" and e.get("body"):
             e["body"] = re.sub(r"^(Hello|Hey|Hi) ([A-Z][\w'-]+)(?: [A-Z][\w'-]+)+,", r"\1 \2,", e["body"])
@@ -123,10 +153,15 @@ def dictated(text: str, items: list[dict]) -> list[dict]:
     m = SAYING.search(text or "")
     if not m or RELAY.search(text[:m.start()]):
         return items
-    words = m.group(1).strip().rstrip(".!") + "."
-    words = words[0].upper() + words[1:]
+    words = re.sub(r"\s+", " ", m.group(1)).strip().rstrip(",;:").strip()    # his words; only the comma that joined his next request is dropped
+    # the owner's earlier rule: spoken words come out as a tidy sentence ("dinner is at six" -> "Dinner is at six."). 11-17 review: only where needed. A question mark or an
+    # existing full stop stays as it is (it used to become "see you?."), a capital letter is never lowered or changed, and nothing inside his words is touched.
+    if words and words[0].islower():
+        words = words[0].upper() + words[1:]
+    if words and words[-1] not in ".!?…\"')":
+        words += "."
     texts = [e for e in items if e["kind"] == "text"]
-    if len(texts) == 1:
+    if len(texts) == 1 and words:
         texts[0]["body"] = words[:1000]
     return items
 
@@ -164,17 +199,17 @@ def errand_note(items: list[dict], money: bool, user: str = "owner") -> str:
                      + "; ".join(describe(e) for e in items) + ". Don't say any of it is already done.")
     if texts:
         e = texts[0]
-        relay = "this is Echo" in (e.get("body") or "")
+        # 11-17 review: for a relay text the model was told to rewrite the message "in your own words" while the card on the tablet already held a prepared version:
+        # two versions. There is now ONE: the prepared words, read out exactly.
         parts.append(
-            "For the text: say exactly \"" + approve_line(user) + "\" and then the full message itself in double "
-            "quotes. The message in quotes IS what will be sent, so " + (
-                personalise(f"write it warmly in your own words as Echo, the owner's assistant, starting \"Hello <first name>, this is "
-                            f"Echo, the owner's assistant.\", keeping everything the owner asked to say (draft: \"{e.get('body', '')}\")")
-                if relay else f"keep the owner's own words exactly: \"{e.get('body', '')}\"") + ". Nothing after the quote.")
+            "For the text: say exactly \"" + approve_line(user) + "\" and then the message itself in double quotes, word for word as prepared, with no changes: "
+            f"\"{e.get('body', '')}\". That quote IS what the card will send. Nothing after the quote.")
     elif any(e["kind"] == "call" for e in items):
         parts.append("For the call: say \"" + approve_line(user, "call") + "\"")
     parts.append(CAN_DO)
-    parts.append(CAN_DO)
+    if getattr(items, "dropped", 0) or getattr(items, "truncated", False):
+        parts.append("Some of what he asked could not be prepared (" + ("it was too long or held more than six things; " if getattr(items, "truncated", False) else "")
+                     + "something was incomplete, for example a reminder with no time). Say so plainly and ask for what is missing; don't pretend it is done.")
     if money:
         parts.append("He also asked for something that spends money: say kindly that you never buy or pay for "
                      "anything yourself, and offer to look it up or prepare it so he can do it.")

@@ -11,14 +11,14 @@ from memory import candidates as mc
 from memory.store import Memory, MemoryStore
 from processing import ingest
 
-TRANSCRIPT = ("Well when I was a kid in Springfield we lived on West Street. In the summer of 1984 my dad and my brother "
+TRANSCRIPT = ("Well when I was a kid in Peoria we lived on West Street. In the summer of 1984 my owner and my brother "
               "Tom took me fishing at the creek and I caught a big catfish. We fried it up that night.")
 
 
 def test_grounding_drops_invented_quotes_and_unsaid_years():
     items = [
-        {"memory": "Dad and Tom took me fishing at the creek.", "when": "summer of 1984", "year": 1984, "people": "Dad, Tom",
-         "place": "the creek", "period": "childhood", "quote": "my dad and my brother Tom took me fishing at the creek"},
+        {"memory": "the owner and Tom took me fishing at the creek.", "when": "summer of 1984", "year": 1984, "people": "the owner, Tom",
+         "place": "the creek", "period": "childhood", "quote": "my owner and my brother Tom took me fishing at the creek"},
         {"memory": "I won a trophy.", "when": "", "year": 0, "people": "", "place": "", "period": "teen",
          "quote": "I won the state trophy that year"},                                    # not in the transcript
         {"memory": "We fried the fish.", "when": "", "year": 1985, "people": "", "place": "", "period": "unknown",
@@ -26,19 +26,19 @@ def test_grounding_drops_invented_quotes_and_unsaid_years():
         {"memory": "Short.", "when": "", "year": 0, "people": "", "place": "", "period": "x", "quote": "a kid"},  # too short
     ]
     got = mc.grounded(items, TRANSCRIPT, default_period="childhood")
-    assert [g["content"] for g in got] == ["Dad and Tom took me fishing at the creek.", "We fried the fish."]
+    assert [g["content"] for g in got] == ["the owner and Tom took me fishing at the creek.", "We fried the fish."]
     assert got[0]["year"] == 1984 and got[1]["year"] is None and got[1]["period"] == "childhood"
 
 
 def test_candidate_review_flow(tmp_path):
     s = MemoryStore(tmp_path / "m.sqlite")
-    s.save(Memory(content="I have two dogs, Max and Ruby."))
-    assert s.add_candidate({"content": "I have two dogs, Max and Ruby", "quote": "q", "source": "raw/a.wav"}) is None
-    a = s.add_candidate({"content": "Dad took me fishing at the creek.", "quote": "took me fishing", "source": "raw/a.wav",
+    s.save(Memory(content="I have two cats, Milo and Daisy."))
+    assert s.add_candidate({"content": "I have two cats, Milo and Daisy", "quote": "q", "source": "raw/a.wav"}) is None
+    a = s.add_candidate({"content": "the owner took me fishing at the creek.", "quote": "took me fishing", "source": "raw/a.wav",
                          "period": "childhood"})
-    assert s.add_candidate({"content": "Dad took me fishing at the creek!", "quote": "x", "source": "raw/b.wav"}) is None
+    assert s.add_candidate({"content": "the owner took me fishing at the creek!", "quote": "x", "source": "raw/b.wav"}) is None
     b = s.add_candidate({"content": "We fried the fish that night.", "quote": "fried it", "source": "raw/a.wav"})
-    m, dup = s.approve_candidate(a, {"content": "Dad and Tom took me fishing at the creek.", "year": 1984, "quote": "hack"})
+    m, dup = s.approve_candidate(a, {"content": "the owner and Tom took me fishing at the creek.", "year": 1984, "quote": "hack"})
     assert not dup and (m.kind, m.status, m.told_by, m.year, m.period) == ("memory", "confirmed", "owner", 1984, "childhood")
     assert m.source == "owner:recording:raw/a.wav" and s.candidate(a)["quote"] == "took me fishing"   # evidence unchanged
     assert s.approve_candidate(a) is None                                                        # once only
@@ -90,17 +90,17 @@ def test_candidate_api_and_audio_stays_inside_dataset(tmp_path):
     store = MemoryStore(tmp_path / "m.sqlite")
     cfg = PersonaConfig(memory_db=str(tmp_path / "m.sqlite"), dataset_root=str(root))
     c = TestClient(create_app(cfg, EchoBackend(), store))
-    a = store.add_candidate({"content": "Dad took me fishing.", "quote": "took me fishing", "source": "raw/phone/a.wav",
+    a = store.add_candidate({"content": "the owner took me fishing.", "quote": "took me fishing", "source": "raw/phone/a.wav",
                              "question": "Q", "period": "childhood"})
     bad = store.add_candidate({"content": "Sneaky path.", "quote": "x x x x", "source": "../secret.txt"})
     got = c.get("/api/memories/candidates").json()
     assert {g["id"] for g in got} == {a, bad} and got[0]["similar"] is None
     assert c.get(f"/api/memories/candidates/{a}/audio").status_code == 200
     assert c.get(f"/api/memories/candidates/{bad}/audio").status_code == 404
-    r = c.post(f"/api/memories/candidates/{a}", json={"action": "approve", "people": "Dad", "year": 1984}).json()
-    assert r["kind"] == "memory" and r["people"] == "Dad" and r["duplicate"] is False
+    r = c.post(f"/api/memories/candidates/{a}", json={"action": "approve", "people": "the owner", "year": 1984}).json()
+    assert r["kind"] == "memory" and r["people"] == "the owner" and r["duplicate"] is False
     assert c.post(f"/api/memories/candidates/{a}", json={"action": "approve"}).status_code == 404
     assert c.post(f"/api/memories/candidates/{bad}", json={"action": "approve", "year": 1200}).status_code == 422
     assert c.post(f"/api/memories/candidates/{bad}", json={"action": "reject"}).status_code == 200
     life = c.get("/api/memories/life").json()
-    assert [m["content"] for m in life] == ["Dad took me fishing."]
+    assert [m["content"] for m in life] == ["the owner took me fishing."]

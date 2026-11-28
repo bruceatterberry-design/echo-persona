@@ -124,9 +124,6 @@ times, appointment booked or not, anything the owner must do). ONLY what was act
 time wasn't given, say "price not mentioned" (never guess "no cost"). At most 280 characters, plain words, use names
 not "you"/"I". If nobody answered or it didn't get anywhere, say that."""
 
-from echolink.owner import personalise  # noqa: E402
-PLAN_PROMPT, ASSESS_PROMPT, WORDS_PROMPT, RESULT_PROMPT = (personalise(x) for x in (PLAN_PROMPT, ASSESS_PROMPT, WORDS_PROMPT, RESULT_PROMPT))
-
 
 def plan(brain, self_text: str, name: str, request: str, facts: dict) -> dict:
     j = json.loads(brain.ask(PLAN_PROMPT.format(self_text=self_text, name=name, request=request[:500],

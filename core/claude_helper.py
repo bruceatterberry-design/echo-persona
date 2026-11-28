@@ -1,13 +1,15 @@
-"""Optional helper: the owner's Claude Code account (the `claude` command and its subscription) for heavy background jobs.
+"""Optional helper: the owner's Claude Code account (the `claude` command, his Pro subscription) for heavy background jobs.
 
 Safe to disable or lose: every caller treats None as "not available" and does the job on this Mac (Ollama) as before.
 Never used for live replies (those stay local and instant). Off unless config/claude.json says otherwise, and each job
 must be switched on by itself, because each job sends some personal text off the Mac:
-  personality  the owner's own recorded words (transcripts) -> traits     (their own data)
-  condense     the owner's approved traits -> short summary                 (their own data)
-  summaries    conversation turns with the loved one -> memory notes             (their words too: off unless they agree)
+  personality  the owner's own recorded words (transcripts) -> traits     (his own data)
+  condense     the owner's approved traits -> short summary                 (his own data)
+  summaries    conversation turns with the loved one -> memory notes             (the loved one's words too: off unless she agrees)
   daydream     the task the owner gives a daydream (core/daydream.py) -> drafts + a critique of drafts. Only the task text and
                the drafts made from it; memories, conversation history and the loved one's words only if "daydream_context" is on
+  documents    the loved one's teaching documents (IEPs, plans, schedules)      (ONLY after teacher/deid.py has replaced student
+               names and identifying numbers with codes; the caller does that, and real names never leave the Mac)
 
 The call runs with no tools, no files, no MCP servers, no settings or memory, from an empty folder, so Claude only sees
 the one prompt. A daily cap protects the owner's Pro plan limits; if the cap is hit or anything fails, Echo goes local.
@@ -25,9 +27,31 @@ import time
 from pathlib import Path
 
 log = logging.getLogger("echo.claude")
-JOBS = ("personality", "condense", "summaries", "training", "daydream")   # training: core/trainer.py, on only while training
+JOBS = ("personality", "condense", "summaries", "documents", "training", "daydream", "evolve")   # training: core/trainer.py, on only while training
 DEFAULT = {"enabled": False, "model": "sonnet", "timeout_s": 120, "daily_limit": 60, "daydream_context": False,
            "jobs": {j: False for j in JOBS}}
+
+
+class HelperError(Exception):
+    """An error whose text is ours, never the provider's: it is safe to keep in status and logs (11-17 review: provider text can echo the submitted personal text)."""
+
+
+def safe_error(e: BaseException) -> str:
+    """What to remember about a failed helper call: the kind of error (and the HTTP code), never the message the provider or a library produced."""
+    name = type(e).__name__
+    if isinstance(e, HelperError):
+        return f"{name}: {e}"
+    code = getattr(e, "code", None)
+    return f"{name} (HTTP {code})" if isinstance(code, int) else name
+
+
+def _provider_category(text: str) -> str:
+    t = (text or "").lower()
+    if "limit" in t or "quota" in t or "rate" in t:
+        return "limit reached"
+    if "login" in t or "logged" in t or "auth" in t or "sign" in t:
+        return "not signed in"
+    return "the helper reported an error"
 
 
 class ClaudeHelper:
@@ -76,8 +100,16 @@ class ClaudeHelper:
         if schema:
             cmd += ["--json-schema", json.dumps(schema)]
         with self.lock:   # one at a time: gentle on the plan's limits
+            # 11-17 review: the switch and the daily cap used to be checked only BEFORE waiting here, so queued calls could pass together, go over the cap, or run
+            # after the owner switched the helper off. Check again now that it is this call's turn, and never let a counter-file error skip the local fallback.
+            if not self.allowed(job):
+                return None
+            try:
+                self._count()
+            except OSError:
+                log.warning("claude helper: could not record the daily count, working locally")
+                return None
             self.stats["calls"] += 1
-            self._count()
             t0 = time.time()
             try:
                 with tempfile.TemporaryDirectory() as empty:   # nothing on disk for it to see
@@ -85,13 +117,13 @@ class ClaudeHelper:
                                        cwd=empty, env={k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"})
                 out = json.loads(r.stdout)
                 if r.returncode or out.get("is_error"):
-                    raise RuntimeError(str(out.get("result") or r.stderr)[:200])
+                    raise HelperError(_provider_category(str(out.get("result") or r.stderr)))        # the provider's own words are not kept
                 result = out.get("structured_output") if schema else out.get("result")
                 if result is None:
-                    raise RuntimeError("empty answer")
+                    raise HelperError("empty answer")
             except Exception as e:   # timeouts, logged out, limits reached, no internet: all mean "do it locally"
                 self.stats["failed"] += 1
-                self.stats["last_error"] = f"{time.strftime('%H:%M')} {type(e).__name__}: {str(e)[:160]}"
+                self.stats["last_error"] = f"{time.strftime('%H:%M')} {safe_error(e)}"
                 log.warning("claude helper %s failed, using local model: %s", job, self.stats["last_error"])
                 return None
             self.stats["ok"] += 1

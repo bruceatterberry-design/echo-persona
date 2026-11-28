@@ -20,7 +20,8 @@ async def main() -> None:
     adv.start()
     public = uvicorn.Server(uvicorn.Config(public_app(link), host="0.0.0.0", port=PORT,  # noqa: S104 (phones need it)
                                            ssl_certfile=str(link.cert_path), ssl_keyfile=str(link.key_path),
-                                           access_log=False, log_level="warning", ws_ping_interval=15))
+                                           access_log=False, log_level="warning", ws_ping_interval=15,
+                                           timeout_keep_alive=120))       # 11-12: keep the tablet's voice connection open between sentences (default 5 s made every new sentence re-handshake)
     admin = uvicorn.Server(uvicorn.Config(admin_app(link), host="127.0.0.1", port=ADMIN_PORT,
                                           access_log=False, log_level="warning"))
     try:

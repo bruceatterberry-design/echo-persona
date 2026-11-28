@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Weather</title>
+<style>
+  :root { --bg: #0d0b09; --card: #1a1611; --line: #3a3020; --cream: #eee6d6; --muted: #a89f8f; --gold: #d8b25a; --gold2: #f3d48a; --rain: #8fb8e0; --good: #8fc98f; --warn: #e0b060; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--cream); font: 16px/1.5 -apple-system, "SF Pro Text", system-ui, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 22px 20px 50px; }
+  h1 { margin: 0 0 2px; font-weight: 400; font-size: 22px; color: var(--gold); letter-spacing: .04em; }
+  .sub { color: var(--muted); font-size: 13px; }
+  .now { display: flex; align-items: center; gap: 16px; margin: 14px 0 6px; }
+  .big-emoji { font-size: 72px; line-height: 1; } .temp { font-size: 64px; font-weight: 300; }
+  .sky { font-size: 24px; } .det { color: var(--muted); font-size: 14px; }
+  h2 { margin: 22px 0 8px; font-weight: 400; font-size: 15px; color: var(--gold2); letter-spacing: .06em; }
+  .hours { display: flex; gap: 18px; flex-wrap: wrap; } .hours div { text-align: center; } .hours .t { color: var(--muted); font-size: 13px; } .hours .e { font-size: 22px; } .hours .r { color: var(--rain); font-size: 12px; }
+  .week { background: var(--card); border-radius: 14px; overflow: hidden; }
+  .day { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid #2a2218; } .day:last-child { border-bottom: 0; }
+  .day .n { width: 64px; } .day .e { width: 36px; font-size: 26px; } .day .s { flex: 1; color: var(--muted); font-size: 14px; } .day .s small { display: block; color: var(--rain); font-size: 12px; }
+  .day .lo { color: var(--muted); width: 44px; text-align: right; } .day .hi { width: 44px; text-align: right; font-size: 18px; }
+  .alert { background: #4a1c16; border-radius: 12px; padding: 10px 14px; margin: 8px 0; } .alert b { color: #ffb4a0; font-weight: 500; }
+  .ok { color: var(--good); font-size: 14px; } .warn { color: var(--warn); font-size: 14px; }
+  .radar { display: block; background: var(--card); border-radius: 14px; overflow: hidden; } .radar img { display: block; width: 100%; }
+  .btn { display: block; text-align: center; margin: 10px 0 4px; background: var(--gold); color: #1a1405; border-radius: 12px; padding: 12px; text-decoration: none; font-size: 16px; }
+</style>
+</head>
+<body>
+<main id="m"><div class="sub">Loading the weather…</div></main>
+<script>
+const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; };
+async function load() {
+  const m = document.getElementById('m');
+  let w;
+  try { const r = await fetch('/api/weather'); if (!r.ok) throw 0; w = await r.json(); }
+  catch (e) { if (!m.dataset.ok) m.replaceChildren(el('div', 'warn', "The weather service can't be reached right now.")); return; }
+  m.dataset.ok = '1';
+  const n = w.now || {}, kids = [];
+  kids.push(el('h1', '', w.place + (String(w.source || '').startsWith('NOAA') ? ' · NOAA National Weather Service' : '')));
+  if (w.observed) kids.push(el('div', 'sub', 'Reported ' + w.observed + ' at ' + w.station));
+  const now = el('div', 'now');
+  if (n.emoji) now.append(el('div', 'big-emoji', n.emoji));
+  now.append(el('div', 'temp', n.temp + '°'));
+  const d = el('div'); d.append(el('div', 'sky', n.sky),
+    el('div', 'det', 'Feels ' + n.feels + '° · wind ' + (n.wind_from ? n.wind_from + ' ' : '') + n.wind + ' mph · ' + n.humidity + '% humid'));
+  now.append(d); kids.push(now);
+  if (w.alerts === null || w.alerts === undefined) kids.push(el('div', 'warn', "Couldn't check the weather alerts just now."));
+  else if (!w.alerts.length) kids.push(el('div', 'ok', 'No weather alerts right now.'));
+  else for (const a of w.alerts) { const b = el('div', 'alert'); b.append(el('b', '', a.event), el('div', '', a.headline || '')); if (a.instruction) b.append(el('div', 'det', a.instruction)); kids.push(b); }
+  if ((w.hours || []).length) {
+    kids.push(el('h2', '', 'NEXT HOURS')); const h = el('div', 'hours');
+    for (const x of w.hours.slice(0, 6)) { const c = el('div'); c.append(el('div', 't', x.time), el('div', 'e', x.emoji || ''), el('div', '', x.temp + '°')); if (x.rain >= 20) c.append(el('div', 'r', x.rain + '%')); h.append(c); }
+    kids.push(h);
+  }
+  kids.push(el('h2', '', 'THIS WEEK')); const wk = el('div', 'week');
+  for (const x of (w.days || [])) {
+    const r = el('div', 'day'), s = el('div', 's', x.sky); if (x.rain >= 20) s.append(el('small', '', x.rain + '% chance of rain'));
+    r.append(el('div', 'n', x.day), el('div', 'e', x.emoji || '·'), s, el('div', 'lo', x.lo == null ? '' : x.lo + '°'), el('div', 'hi', x.hi == null ? '—' : x.hi + '°'));
+    wk.append(r);
+  }
+  kids.push(wk);
+  if (w.radar) {
+    kids.push(el('h2', '', 'RADAR'));
+    const a = el('a', 'radar'); a.href = w.radar.page; a.target = '_blank'; a.rel = 'noopener';
+    const img = el('img'); img.alt = 'NOAA radar map'; img.src = '/api/weather/radar?t=' + Date.now(); a.append(img); kids.push(a);
+    kids.push(el('div', 'sub', w.radar.label + ' · click the map to open it'));
+    const b = el('a', 'btn', 'Open the NOAA radar page'); b.href = w.radar.page; b.target = '_blank'; b.rel = 'noopener'; kids.push(b);
+  }
+  m.replaceChildren(...kids);
+}
+load(); setInterval(load, 120000);
+</script>
+</body>
+</html>

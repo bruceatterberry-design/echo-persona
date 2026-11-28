@@ -39,9 +39,10 @@ TYPES = ("person", "place", "pet", "thing", "org", "event", "concept", "self")
 PREDICATES = {
     "is_a": "what kind of person/thing it is (\"teacher\", \"digital self\")",
     "married_to": "spouse", "parent_of": "parent of", "child_of": "child of", "sibling_of": "brother/sister of",
-    "friend_of": "friend of", "relative_of": "other family", "pet_of": "an animal belonging to someone",
+    "friend_of": "friend of", "relative_of": "other family", "pet_of": "an ANIMAL (never a person) belonging to someone: the animal is the subject",
     "created": "made or built", "created_by": "was made by",
     "lives_in": "home town or address", "from": "grew up in / comes from", "works_as": "job", "works_at": "employer",
+    "worked_as": "a job someone USED to have (\"I worked as a dishwasher when I was 15\")", "worked_at": "an employer someone USED to work for",
     "first_job": "first job (object = the job)", "teaches": "who or what they teach",
     "likes": "likes/loves", "dislikes": "dislikes", "favorite": "favourite thing (object = the thing)",
     "interested_in": "interest or hobby (also what they work on)", "values": "something they value", "believes": "a belief or principle",
@@ -50,6 +51,7 @@ PREDICATES = {
     "happened_on": "an event's date", "talked_about": "a conversation's topic", "can": "an ability",
     "cannot": "something they can't do now", "said": "something they said",
 }
+GENERIC_SUBJECT = re.compile(r"^(?:(?:the|a|an)\s+(?:photo|picture|image|setting|scene|background|man|woman|person|baby|adult|child|boy|girl|people|third person|home|room)\b|photos?$)", re.I)
 SPEC = "\n".join(f"- {k}: {v}" for k, v in PREDICATES.items())
 
 PROMPT = """Read one memory and list who and what it's about, and simple facts it states.
@@ -70,7 +72,8 @@ Rules:
 - quote: the exact words from the memory that say this fact (copy them, a short part of the memory).
 - Only facts the memory clearly states. No guesses. If it's unclear who someone is, leave that fact out.
 - Things about the conversation itself (what was asked, tested, explained) are talked_about at most.
-- works_as is only for a job someone has; a first job is first_job; what someone works on is interested_in.
+- works_as is only for a job someone has NOW; a job from the past ("I worked as", "I was a", "when I was 15", "used to") is worked_as / worked_at; a first job is first_job; what someone works on is interested_in.
+- A school sport or hobby from the past ("I was a wrestler") is not a job: use took_part_in or interested_in.
 - can/cannot only for what someone is able to do now, stated as fact. Not plans, wishes, tries or questions.
 - has_name only when the memory gives a name (a nickname, middle name, former name).
 - "wants" needs the whole wish as the object ("Echo to learn and grow"), not just a name.
@@ -132,7 +135,7 @@ class Entities:
             return None
         if (eid := self.find(n)):
             return eid
-        n = re.sub(r"^(the|a|an|my|our|his|her|their) ", "", n)    # "my cat Pepper" style leftovers
+        n = re.sub(r"^(the|a|an|my|our|his|her|their) ", "", n)    # "my cat Daisy" style leftovers
         if (eid := self.find(n)):
             return eid
         return self.add_entity(name.strip(), type_)
@@ -201,7 +204,7 @@ class Entities:
             if not subj:
                 dropped["subject"] += 1
                 continue
-            # 2026-11-05: a photo memory ("A photo in my collection… a woman in a blue coat…") made "Echo is_a
+            # 2026-11-05: a photo memory ("A photo in my collection… a woman with long wavy hair…") made "Echo is_a
             # woman": the people in a photo are strangers unless named, so me/you only when the quote says so
             if (subj in (me, you) and (m.source or "").startswith("photo:") and not SELF_WORD.search(quote)
                     and not self.named_in(subj, quote)):
@@ -219,10 +222,15 @@ class Entities:
             obj = self.find(obj_name) if obj_name else None
             if not obj and obj_name and norm(obj_name) in types:   # the model listed it as a person/place/thing
                 obj = self.resolve(obj_name, types[norm(obj_name)])
-            if pred == "pet_of" and obj:   # "the owner pet_of Biscuit": the animal must be the subject → turn it round
+            if pred == "pet_of" and obj:   # "the owner pet_of Milo": the animal must be the subject → turn it round
                 types_ = dict(self.db.execute("SELECT id, type FROM entities WHERE id IN (?,?)", (subj, obj)).fetchall())
                 if types_.get(subj) in ("person", "self") and types_.get(obj) not in ("person", "self"):
                     subj, obj = obj, subj
+            if pred == "pet_of":   # the owner, 2026-11-12: "pet of" is only ever true for an animal, never for a person (it once made "the loved one pet_of the owner")
+                pet_type = self.db.execute("SELECT type FROM entities WHERE id=?", (subj,)).fetchone()[0]
+                if pet_type in ("person", "self") or (obj and obj == subj):
+                    dropped["subject"] += 1
+                    continue
             words = set(norm(obj_name).split()) - STOPWORDS
             subj_type = self.db.execute("SELECT type FROM entities WHERE id=?", (subj,)).fetchone()[0]
             if obj == subj or (obj and obj not in (me, you) and not self.named_in(obj, quote)) or \
@@ -232,15 +240,23 @@ class Entities:
                     (not obj and set(norm(sname).split()) & words and pred in ("wants", "likes")):
                 dropped["object"] += 1
                 continue
+            if GENERIC_SUBJECT.match(sname.strip()) and subj_type == "thing":   # the owner, 2026-11-12: "the photo", "the setting", "a man" are not things worth keeping facts about
+                dropped["subject"] += 1
+                continue
             facts.append((subj, pred, obj, None if obj else obj_name[:200], quote))
             mentioned |= {subj} | ({obj} if obj else set())
         for name, t in types.items():   # entities named in the memory, even without a fact
             if name and name in text and (eid := self.resolve(name, t)):
                 mentioned.add(eid)
         with self.db:
-            self.db.execute("UPDATE facts SET retired=? WHERE memory_id=? AND retired IS NULL", (now, m.id))
+            # Orion Stage 2: facts replaced because their memory was edited lose precision (kept, never deleted); the new ones start at 0.5
+            self.db.execute("UPDATE facts SET retired=?, precision=MAX(0.1, precision-0.05) WHERE memory_id=? AND retired IS NULL", (now, m.id))
             self.db.execute("DELETE FROM relations WHERE a_type='memory' AND a_id=? AND rel='mentions'", (m.id,))
             for subj, pred, obj, val, quote in dict.fromkeys(facts):
+                if pred != "talked_about" and self.db.execute("SELECT 1 FROM facts WHERE retired IS NULL AND subject_id=? AND predicate=? AND memory_id!=? AND "
+                                   "((object_id IS NOT NULL AND object_id IS ?) OR (object_id IS NULL AND ? IS NULL AND lower(value)=lower(?))) LIMIT 1",
+                                   (subj, pred, m.id, obj, obj, val)).fetchone():
+                    continue          # the owner, 2026-11-12: the same fact is kept once (the first memory that said it); talked_about is the exception: how OFTEN a topic comes up is what patterns are made of
                 self.db.execute("INSERT INTO facts(subject_id,predicate,object_id,value,status,confidence,source,span,"
                                 "memory_id,created) VALUES (?,?,?,?, 'inferred', ?, ?, ?, ?, ?)",
                                 (subj, pred, obj, val, conf, f"memory:{m.id}", quote[:300], m.id, now))

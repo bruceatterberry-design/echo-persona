@@ -14,7 +14,7 @@ DAY = 86400
 @pytest.fixture
 def store(tmp_path):
     s = MemoryStore(tmp_path / "m.sqlite")
-    s.save(Memory(content="Sam is a nurse."))
+    s.save(Memory(content="the loved one is a teacher."))
     return s
 
 

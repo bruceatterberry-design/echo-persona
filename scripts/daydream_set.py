@@ -7,7 +7,7 @@ Consistency = the same task repeated (--repeat, default from config/echo.yaml da
 modes that use no Claude; the full Daydream runs --full-repeat times (default 1) because each run costs 3 Claude
 calls of the owner's daily cap.
 
-    ~/EchoPersona/.venv/bin/python scripts/daydream_set.py [--only t01,t05] [--repeat 3] [--full-repeat 1] [--force]
+    ~/Echo/.venv/bin/python scripts/daydream_set.py [--only t01,t05] [--repeat 3] [--full-repeat 1] [--force]
         → one card per task in docs/bench/daydream/, plus set-<time>.json with the run's averages
 
 Uses Echo's real model and instructions (personality + lessons); never his memories. Refuses to start if someone
@@ -75,7 +75,7 @@ TASKS = [
 ]
 
 
-DATA = Path(__file__).resolve().parents[1] / "data"   # Echo's live data: lessons, conversation times, Claude usage (read only)
+DATA = Path.home() / "Echo" / "data"   # Echo's live data: lessons, conversation times, Claude usage (read only)
 
 
 def instructions(cfg) -> str:

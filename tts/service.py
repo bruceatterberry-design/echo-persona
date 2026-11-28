@@ -1,6 +1,6 @@
 """Echo voice service: the owner's cloned voice (Qwen3-TTS via mlx-audio), local only.
 
-Runs in its own environment (~/EchoPersona/tts) so its dependencies never clash with Echo Persona Core.
+Runs in its own environment (~/Echo/tts) so its dependencies never clash with Echo Core.
   POST /speak  {"text": "..."}  -> audio/wav (24 kHz mono 16-bit)
   POST /stream {"text": "..."}  -> chunked raw PCM s16le mono as it is generated (X-Sample-Rate header)
   GET  /health                  -> {"ok": true, "model": ..., "loaded": bool}
@@ -18,24 +18,15 @@ import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-os.environ.setdefault("HF_HOME", str(Path(__file__).resolve().parents[1] / "models" / "hf"))
+os.environ.setdefault("HF_HOME", str(Path.home() / "Echo" / "models" / "hf"))
 os.environ.setdefault("HF_HUB_OFFLINE", "1")
 os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
 
 import numpy as np  # noqa: E402
 
 MODEL = os.environ.get("ECHO_TTS_MODEL", "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-bf16")
-
-
-def dataset_root() -> Path:
-    """dataset_root from config/echo.yaml (this env has no YAML library, and only that one line is needed)."""
-    cfg = Path(__file__).resolve().parents[1] / "config" / "echo.yaml"
-    m = re.search(r"""^dataset_root:\s*["']?([^"'#\n]+?)["']?\s*(?:#.*)?$""", cfg.read_text(), re.M) if cfg.exists() else None
-    return Path(m.group(1)).expanduser() if m else Path("/Volumes/External storage/EchoPersona-Data")
-
-
-REFS = Path(os.environ.get("ECHO_TTS_REFS") or dataset_root() / "derived" / "voice" / "refs-v1")
-VOICE_CFG = Path(__file__).resolve().parents[1] / "config" / "voice.json"   # {"reference": "<name in refs.json>"}
+REFS = Path(os.environ.get("ECHO_TTS_REFS", "/Volumes/External storage/EchoPersona-Data/derived/voice/refs-v1"))
+VOICE_CFG = Path.home() / "Echo" / "config" / "voice.json"   # {"reference": "<name in refs.json>"}
 REF_NAME = (json.loads(VOICE_CFG.read_text()).get("reference") if VOICE_CFG.exists() else None) \
     or os.environ.get("ECHO_TTS_REF", "storytelling")
 PORT = int(os.environ.get("ECHO_TTS_PORT", "8766"))
@@ -60,7 +51,7 @@ def load() -> None:
         state["ref_text"] = refs[REF_NAME]["text"]
         state["model"] = load_model(Path(snapshot_download(MODEL)))
         import hw
-        if hw.tts_bits() == 8:   # tts/hw.py: 16 GB Macs → 8-bit voice (1.61× vs 0.96× real time, −0.85 GB), 24 GB+ → 16-bit
+        if hw.tts_bits() == 8 and "8bit" not in MODEL.lower():   # a model that is already 8-bit (Qwen3-TTS 1.7B 8bit, chosen by the owner 11-24) is not quantised again   # tts/hw.py: 16 GB Macs → 8-bit voice (1.61× vs 0.96× real time, −0.85 GB), 24 GB+ → 16-bit
             import gc
 
             import mlx.nn as nn
@@ -78,7 +69,7 @@ def load() -> None:
 
 
 def load_with_retry() -> None:
-    """At boot the external SSD may not be mounted yet: keep trying every 30 s until the voice loads."""
+    """At boot the Samsung SSD may not be mounted yet: keep trying every 30 s until the voice loads."""
     while state["model"] is None:
         load()
         if state["model"] is None:

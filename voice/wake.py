@@ -1,7 +1,8 @@
 """Wake-phrase detection on transcripts ("Hey Echo").
 
-Speech recognition spells the name several ways ("eko", "ecco", "ekko"), so matching is forgiving about the name
-but requires a greeting word in front of it, to avoid waking on every "echo" in conversation ("there's an echo in here").
+Whisper spells the name several ways, so matching is forgiving about the name but
+requires a greeting word in front of it, to avoid waking on every "echo" in conversation.
+His name was Echo until 2026-10-30; "Hey Echo" no longer wakes him (the owner and the loved one say "echo" to each other).
 """
 from __future__ import annotations
 
@@ -9,8 +10,8 @@ import re
 
 GREETING = r"(?:hey|hay|hei|hi|okay|ok)"
 WEAK_GREETING = r"(?:a|ay|uh|eh)"  # Whisper's mishearings of "hey": only trusted at the start
-NAME = r"(?:echo|echoes|eko|ecco|ekko|ekho|echoe|ecko|eco|eggo|nako|neko|necko|nekko|naco)"
-# "Hey Echo" said on its own is often heard as "Hey Nako" (the n from "hey"+"echo" running together),
+NAME = r"(?:echo|ecco|eco|eko|ekko|ekho|echoe|ecko|nako|neko|necko|nekko|naco)"
+# "Hey Echo" said on its own is usually heard as "Hey Nako" (the n from "hey"+"echo" running together),
 # and sometimes as one word ("Hecho"/"Heko"); a TTS voice can come out "Fay Echo".
 FUSED = r"(?:hecho|heko|hekko|hecko|fay echo)"
 WAKE_RE = re.compile(rf"(?:(?:\b{GREETING}|^{WEAK_GREETING})[\s,]+{NAME}|^{FUSED})\b")
@@ -50,7 +51,7 @@ HALLUCINATIONS = {"you", "thanks for watching", "thank you for watching", "pleas
 
 
 def detect_end(text: str) -> bool:
-    """The owner is ending the conversation ("that's all", "goodbye", "stop listening"...)."""
+    """the owner is ending the conversation ("that's all", "goodbye", "stop listening"...)."""
     return bool(END_RE.search(normalize(text)))
 
 

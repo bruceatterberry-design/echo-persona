@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plugin</title>
+<style>
+  /* The same pane as the weather page: opens on the right half beside Echo. Card first; a menu item opens that feature's page here
+     with a return arrow at the bottom that brings back the card. Echo's own window stays on the left the whole time. */
+  :root { --bg: #0d0b09; --card: #1a1611; --line: #3a3020; --cream: #eee6d6; --muted: #a89f8f; --gold: #d8b25a; --gold2: #f3d48a; --good: #8fc98f; --accent: #d8b25a; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; background: var(--bg); color: var(--cream); font: 16px/1.5 -apple-system, "SF Pro Text", system-ui, sans-serif; }
+  body { display: flex; flex-direction: column; }
+  /* Tabs: every active plugin (the owner, 2026-11-13: several may be loaded). One tap switches the pane; Echo stays on the left. */
+  #tabs { display: none; gap: 6px; padding: 8px 12px 0; border-bottom: 1px solid var(--line); background: #120f0b; overflow-x: auto; }
+  #tabs button { flex: 0 0 auto; min-height: 44px; padding: 0 18px; border: 1px solid var(--line); border-bottom: 0; border-radius: 12px 12px 0 0; background: #1a1611; color: var(--muted); font: 600 15px/1 inherit; cursor: pointer; white-space: nowrap; }
+  #tabs button:hover { color: var(--cream); }
+  #tabs button[aria-selected=true] { background: var(--bg); color: var(--gold); border-color: var(--gold); box-shadow: 0 2px 0 var(--bg); position: relative; top: 1px; }
+  #view { flex: 1; min-height: 0; overflow-y: auto; }
+  #card { max-width: 760px; margin: 0 auto; padding: 24px 22px 28px; }
+  .badge { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--good); border: 1px solid #3f5f3f; background: #16241a; border-radius: 999px; padding: 4px 12px; }
+  .badge i { width: 8px; height: 8px; border-radius: 50%; background: var(--good); animation: pulse 2.4s ease-in-out infinite; }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(143,201,143,.5); } 70%, 100% { box-shadow: 0 0 0 7px rgba(143,201,143,0); } }
+  h1 { margin: 14px 0 4px; font-weight: 400; font-size: 28px; color: var(--gold); letter-spacing: .02em; }
+  .intro { color: var(--muted); font-size: 16px; margin: 0 0 16px; }
+  .lines { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 16px; margin: 0 0 18px; color: var(--cream); font-size: 15px; }
+  .lines div + div { margin-top: 4px; }
+  h2 { margin: 0 0 10px; font-weight: 400; font-size: 13px; color: var(--gold2); letter-spacing: .14em; text-transform: uppercase; }
+  .item { display: block; width: 100%; text-align: left; margin: 0 0 12px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; color: inherit; font: inherit; }
+  .item .row { display: flex; align-items: center; gap: 12px; cursor: pointer; min-height: 52px; }
+  .item .row:hover b { color: var(--gold2); }
+  .item .t { flex: 1; } .item b { display: block; font-size: 18px; font-weight: 600; color: var(--cream); } .item span.d { display: block; color: var(--muted); font-size: 14.5px; margin-top: 2px; }
+  .item .go { color: var(--gold); font-size: 22px; }
+  .sug { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid #2a2218; }
+  .sug .lab { width: 100%; color: var(--muted); font-size: 12.5px; letter-spacing: .08em; text-transform: uppercase; }
+  .sug button { background: #241e15; border: 1px solid var(--line); color: var(--cream); border-radius: 999px; padding: 9px 14px; min-height: 44px; font: inherit; font-size: 14.5px; cursor: pointer; text-align: left; }
+  .sug button:hover { border-color: var(--gold); }
+  #frame { height: 100%; } #page { display: none; height: 100%; }
+  nav { display: flex; align-items: center; gap: 14px; padding: 10px 18px; border-top: 1px solid var(--line); background: #120f0b; }
+  nav button { display: inline-flex; align-items: center; gap: 12px; min-height: 54px; padding: 0 24px; border-radius: 16px; border: 1px solid var(--gold); background: transparent; color: var(--gold); font: 600 17px/1 inherit; cursor: pointer; }
+  nav button:hover { background: rgba(216,178,90,.1); } nav button svg { width: 24px; height: 24px; }
+  nav .where { color: var(--muted); font-size: 14px; }
+  :focus-visible { outline: 3px solid rgba(216,178,90,.6); outline-offset: 2px; }
+  .msg { padding: 40px 22px; color: var(--muted); text-align: center; }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+</style>
+</head>
+<body>
+<div id="tabs" role="tablist" aria-label="Active plugins"></div>
+<div id="view">
+  <main id="card"><div class="msg">Opening…</div></main>
+  <div id="page"><div id="frame"></div></div>
+</div>
+<nav id="bar" aria-label="Return"></nav>
+<script src="/newtricks-host.js"></script>
+<script>
+const $ = i => document.getElementById(i);
+const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; };
+const api = NewTricksHost.api, q = new URLSearchParams(location.search); let id = q.get('id') || '';
+let plugin = null, unmount = null, live = [];
+const arrow = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>';
+
+function bar(kind) {            // card: Dismiss. page: the return arrow at the bottom, back to the card
+  const b = $('bar'); b.replaceChildren();
+  const btn = el('button'); btn.innerHTML = kind === 'page' ? arrow + 'Back to the ' + (plugin.card.title || plugin.name) + ' card' : arrow.replace('M19 12H5M11 6l-6 6 6 6', 'M6 6l12 12M18 6L6 18') + 'Dismiss';
+  btn.setAttribute('aria-label', kind === 'page' ? 'Return to the card' : 'Dismiss the card');
+  btn.onclick = kind === 'page' ? showCard : async () => { try { await api('/api/plugins/close-page', 'POST'); } catch (e) {} window.close(); };
+  b.append(btn); if (kind === 'page') b.append(el('span', 'where', 'Echo is still here on the left.'));
+}
+function showCard() {
+  if (unmount) { unmount(); unmount = null; }
+  $('page').style.display = 'none'; $('card').style.display = 'block'; bar('card');
+  const c = plugin.card || {}, m = $('card'); m.replaceChildren();
+  const b = el('span', 'badge'); b.append(el('i'), 'Active · loaded and running');
+  m.append(b, el('h1', '', c.title || plugin.name), el('p', 'intro', c.intro || plugin.description));
+  const lines = [...(c.lines || []), ...live];
+  if (lines.length) { const l = el('div', 'lines'); for (const x of lines) l.append(el('div', '', x)); m.append(l); }
+  m.append(el('h2', '', 'What would you like to do?'));
+  for (const it of c.menu || []) {
+    const box = el('div', 'item'), row = el('div', 'row'), t = el('div', 't');
+    t.append(el('b', '', it.label), el('span', 'd', it.hint || '')); row.append(t, el('span', 'go', '›'));
+    row.setAttribute('role', 'button'); row.tabIndex = 0; row.onclick = () => showPage(it.screen);
+    row.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showPage(it.screen); } };
+    box.append(row);
+    if ((it.suggest || []).length) {       // things to say to Echo: one tap sends it to Echo's window on the left
+      const s = el('div', 'sug'); s.append(el('div', 'lab', 'Ask Echo'));
+      for (const x of it.suggest) { const sb = el('button', '', x); sb.onclick = async () => { sb.disabled = true; try { await api('/api/plugins/' + plugin.id + '/say', 'POST', { text: x }); } catch (e) {} setTimeout(() => sb.disabled = false, 1500); }; s.append(sb); }
+      box.append(s);
+    }
+    m.append(box);
+  }
+}
+function showPage(screen) {
+  $('card').style.display = 'none'; $('page').style.display = 'block'; bar('page');
+  unmount = NewTricksHost.mount($('frame'), plugin, { confirmOpen: u => confirm('Open this link in your browser?\n\n' + u) }, screen);
+}
+function drawTabs(running) {
+  const t = $('tabs'), list = running.filter(r => r.enabled && !r.pane_blocked && r.card);
+  t.replaceChildren(); t.style.display = list.length > 1 ? 'flex' : 'none';
+  for (const r of list) {
+    const b = el('button', '', (r.card && r.card.title) || r.name); b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', r.id === id ? 'true' : 'false');
+    b.onclick = () => { if (r.id !== id) start(r.id, ''); }; t.append(b);
+  }
+}
+async function start(pid, firstScreen) {
+  id = pid; live = []; if (unmount) { unmount(); unmount = null; }
+  try {
+    const v = await api('/api/plugins');
+    plugin = v.running.find(r => r.id === id && r.enabled);
+    drawTabs(v.running);
+    if (!plugin) { $('page').style.display = 'none'; $('card').style.display = 'block'; $('card').textContent = 'That plugin is not active right now.'; $('card').className = 'msg'; bar('card'); return; }
+    $('card').className = ''; document.title = plugin.name;
+    if (firstScreen && plugin.has_ui) showPage(firstScreen); else showCard();
+    if (plugin.card && plugin.card.tool) {
+      const mine = id, r = await api('/api/plugins/' + id + '/call', 'POST', { tool: plugin.card.tool, args: { format: 'json' } });
+      if (mine === id) { live = JSON.parse(r.result).lines || []; if ($('card').style.display !== 'none') showCard(); }
+    }
+  } catch (e) { $('card').textContent = e.message || 'Could not open the plugin.'; }
+}
+start(id, q.get('screen') || '');
+</script>
+</body>
+</html>

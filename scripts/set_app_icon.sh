@@ -1,18 +1,9 @@
 #!/bin/zsh
-# Give /Applications/Echo Persona.app your face as its icon (rounded square, like other Mac apps).
+# Give /Applications/Echo.app the owner's face as its icon (rounded square, like other Mac apps).
 # Newer macOS reads app icons from Assets.car, so the default one is removed and the app re-signed.
 set -e
-ROOT="${0:A:h:h}"; A="/Applications/Echo Persona.app"; T=$(mktemp -d)
-# your starred face on the "My face" page (or else the first one you marked "This is me")
-CROP="$(cd "$ROOT" && uv run python - <<'PY2'
-from core.config import load_config
-from face.library import FaceLibrary
-lib = FaceLibrary(load_config().resolve(load_config().dataset_root))
-faces = [f for p in lib.load()["photos"].values() for f in p.get("faces", []) if f.get("status") == "owner"]
-faces.sort(key=lambda f: not f.get("preferred"))
-print(lib.crops / faces[0]["crop"] if faces else "")
-PY2
-)" || CROP=""
+ROOT="${0:A:h:h}"; A=/Applications/Echo.app; T=$(mktemp -d)
+CROP="/Volumes/External storage/EchoPersona-Data/derived/face/crops-v1/eb6c55384e229ea1-face00.jpg"
 if [[ -f "$CROP" ]]; then
   (cd "$ROOT" && uv run python - "$CROP" "$T/icon.png" <<'PY'
 import sys

@@ -14,12 +14,14 @@ from core.llm import chat_post
 
 from memory.store import Memory, MemoryStore
 
-PROMPT = """Below is part of a conversation. "user" is the person talking with me (usually the person Echo was made for); "assistant" is me,
+PROMPT = """Below is part of a conversation. "user" is the person talking with me (usually the loved one); "assistant" is me,
 Echo, the owner's digital self.
 
 Write a short note for my own memory: 1 to 3 sentences, in the first person, beginning with "On {date}".
 Say what we talked about and anything the person shared (plans, events, feelings, people, things they like).
 Only include what was actually said. No advice, no guesses, no opinions about the conversation.
+If we were making up a story or imagining together, say so ("a made-up story about ...") and keep its characters, pets, places
+and events out of what you say about the person's real life.
 
 Conversation:
 {text}
@@ -48,7 +50,8 @@ def summarize_pending(store: MemoryStore, window: int, host: str, model: str, ma
         chunk = store.turns_to_summarize(window)
         if not chunk:
             break
-        note = summarize(host, model, chunk, helper)
+        from core import crisis as crisis_mod       # 2026-11-25 (the owner): a crisis conversation never becomes a memory, so it can never reach a dream
+        note = None if crisis_mod.touches_crisis(store, chunk) else summarize(host, model, chunk, helper)
         if note:
             store.save(Memory(content=note, kind="summary", status="inferred", confidence=0.6,
                               source="auto:conversation-summary", span=f"turns:{chunk[0]['id']}-{chunk[-1]['id']}"))

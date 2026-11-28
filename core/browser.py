@@ -1,7 +1,7 @@
-"""Open web pages when asked: "Hey Echo, open the Weather Channel" / "go to weather dot com".
+"""Open web pages when asked: "Hey Echo, open the loved one's YouTube" / "go to weather dot com".
 
 Recognized before the LLM sees the message, so an address is only ever one that was said out loud or saved as a
-shortcut in config/browser.json; the model never makes one up. Only http/https pages open (in your normal Chrome),
+shortcut in config/browser.json; the model never makes one up. Only http/https pages open (in the owner's normal Chrome),
 or one of Echo's own scripts named in that file. Anything that isn't clearly a request to open something goes to the
 conversation as usual.
 """
@@ -19,13 +19,12 @@ from urllib.parse import urlsplit
 from core.config import ROOT
 
 CONFIG = ROOT / "config" / "browser.json"
-
-# Optional: which signed-in Google account YouTube uses when Echo plays music (?authuser=…). Blank = the browser's default.
-LOVED_ONE_ACCOUNT = ""
-OWNER_ACCOUNT = ""
+DRIVE_TOKENS = ROOT / "data" / "teacher" / "google"
+LOVED_ONE = "loved-one@example.com"
+OWNER = "owner@example.com"
 
 # "can you please open up chrome and go to", "take me to", "pull up a chrome window with"…
-LEAD = r"^(?:(?:(?:hey|hi|okay|ok|so|um|uh)\s+)*(?:echo|ekko|eko|ecco|eco|ecko|nako|neko|necko)[,.]?\s+)?(?:(?:can|could|would|will)\s+you\s+|please\s+|i\s+(?:want|need)\s+(?:you\s+)?to\s+)*"
+LEAD = r"^(?:(?:(?:hey|hi|okay|ok|so|um|uh)\s+)*(?:echo|ecco|eco|eko|ekko|ecko|nako|neko|necko)[,.]?\s+)?(?:(?:can|could|would|will)\s+you\s+|please\s+|i\s+(?:want|need)\s+(?:you\s+)?to\s+)*"
 VERB = r"(?:open(?:\s+up)?|go\s+to|take\s+me\s+to|pull\s+up|bring\s+up|show\s+me|launch|start(?:\s+up)?|load)"
 CHROME = (r"(?:(?:a\s+(?:new\s+)?)?(?:google\s+)?(?:chrome|browser|web\s+browser)(?:\s+window)?"
           r"(?:\s+(?:to|at|with|on|and\s+(?:go\s+to|open|show(?:\s+me)?|pull\s+up|load)))?\s*)")
@@ -47,8 +46,9 @@ class Action:
     video: bool = False         # a video (not music): played, but Echo doesn't "listen along"
     random: bool = False        # "a random cat video": one of the top results, not always the first
     expression: str = "smiling"
-    answers: dict[str, str] | None = None   # after a question: short replies ("mine") -> shortcut to open
+    answers: dict[str, str] | None = None   # after a question: short replies ("the loved one's") -> shortcut to open
     close: str | None = None    # 2026-11-02: close Chrome tabs showing this site (host, e.g. "weather.com")
+    width: float | None = None   # a plugin pane that wants more than half the screen (0.55-0.75)
     exclude: list[str] | None = None   # 2026-11-03: "a different song": video ids not to play again
     avoid: list[str] | None = None     # … and song titles not to pick ("instead of Do It Again")
 
@@ -77,8 +77,12 @@ def _clean(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
-def _key(s: str) -> str:   # "The  Weather Channel" == "weather channel"
+LOVED_ONE_HEARD = re.compile(r"\b(?:laura|lauri|laurie|lorie|lorrie|loved_one|lory|lorry|loree|lowry)(s?)\b")  # how speech recognition hears "the loved one"
+
+
+def _key(s: str) -> str:   # "the loved one's  YouTube" == "loris youtube" == "Laura's YouTube"
     s = re.sub(r"^(?:the|my|our)\s+", "", _clean(s).replace("'", ""))
+    s = LOVED_ONE_HEARD.sub(r"loved_one\1", s)
     return re.sub(r"\s+(?:page|website|site|web\s*site|channel\s+website|account)$", "", s)
 
 
@@ -87,6 +91,17 @@ def load_shortcuts(path: Path = CONFIG) -> list[dict]:
         return json.loads(path.read_text()).get("shortcuts", [])
     except (OSError, ValueError):
         return []
+
+
+def loved_one_ai_documents(token_dir: Path = DRIVE_TOKENS) -> str:
+    """the loved one's "AI Documents" folder once Echo has made it, otherwise her Drive home."""
+    try:
+        fid = json.loads((token_dir / f"{LOVED_ONE}.json").read_text()).get("folder_id")
+    except (OSError, ValueError):
+        fid = None
+    if fid and re.fullmatch(r"[\w-]+", fid):
+        return f"https://drive.google.com/drive/folders/{fid}?authuser={LOVED_ONE}"
+    return f"https://drive.google.com/drive/my-drive?authuser={LOVED_ONE}"
 
 
 def spoken_url(target: str) -> str | None:
@@ -130,7 +145,7 @@ def _parse_one(text: str, shortcuts: list[dict] | None = None) -> Action | None:
                     return Action(say=s["ask"], expression="neutral", answers=s.get("answers", {}))
                 if s.get("script"):
                     return Action(say=f"Opening {s.get('say', 'it')}.", script=s["script"])
-                url = s.get("url", "")
+                url = s.get("url", "").replace("{loved_one_ai_documents}", loved_one_ai_documents())
                 if urlsplit(url).scheme in ("http", "https"):
                     return Action(say=f"Opening {s.get('say', 'it')}.", url=url)
         if url := spoken_url(raw.group("target") if raw else target):
@@ -144,7 +159,7 @@ def _parse_one(text: str, shortcuts: list[dict] | None = None) -> Action | None:
     return None   # "open up about your day", "show me how"… is just conversation
 
 
-WHOSE = r"(?:(?:owner'?s|loved_one'?s|my|your|our|the)\s+)?"
+WHOSE = r"(?:(?:owner'?s|loved_one'?s|laura'?s|my|your|our|the)\s+)?"
 _YT = r"(?:you\s*tube|youtube)"
 _VERB = r"(?:play|put\s+on|find\s+and\s+play|show\s+me|show|find(?:\s+me)?|search\s+for|look\s+up|open(?:\s+up)?|pull\s+up|bring\s+up|queue(?:\s+up)?)"
 PLAY_RE = re.compile(LEAD + r"(?:(?:open(?:\s+up)?|go\s+to|pull\s+up|bring\s+up)\s+" + WHOSE + _YT +
@@ -308,10 +323,10 @@ def parse_play(text: str, speaker: str | None = None, artists: list[str] | None 
         video = bool(_VIDEO.search(raw)) and not _MUSICY.search(raw) and not any(a in what for a in artists)
         if not (said_yt or video or _MUSICY.search(raw) or any(a in what for a in artists) or exclude is not None):
             continue
-        loved_one = speaker == "loved_one"
-        who = LOVED_ONE_ACCOUNT if loved_one else OWNER_ACCOUNT
+        loved_one = bool(re.search(r"\b(?:loved_one|laura|lauri|laurie)'?s\b", clean)) or (speaker == "loved_one" and "owner" not in clean)
+        who = LOVED_ONE if loved_one else OWNER
         from urllib.parse import quote_plus
-        search = f"https://www.youtube.com/results?search_query={quote_plus(what)}" + (f"&authuser={who}" if who else "")
+        search = f"https://www.youtube.com/results?search_query={quote_plus(what)}&authuser={who}"
         if exclude is not None and (song := _suggested(text, what)):   # "… another Steely Dan song. Perhaps Reelin' …"
             name = what.title() if what in approved_artist_names() else what
             return Action(say=f"Okay, playing {song.title()} by {name}.", url=search.replace(quote_plus(what),
@@ -379,7 +394,7 @@ def youtube_top(query: str, pick_random: bool = False, exclude: list[str] | None
 
 
 def answer(text: str, answers: dict[str, str], shortcuts: list[dict] | None = None) -> Action | None:
-    """The reply to one of my questions ("Your YouTube or mine?" -> "mine"), else None."""
+    """The reply to one of my questions ("the loved one's YouTube or the owner's YouTube?" -> "the loved one's"), else None."""
     k = _key(text)
     for said, name in answers.items():
         if k == _key(said):
@@ -440,6 +455,31 @@ _CLOSE_SCRIPT = """on run argv
     return n
   end tell
 end run"""
+
+
+_CLOSE_WINDOW_SCRIPT = """on run argv
+  set h to item 1 of argv
+  if application "Google Chrome" is not running then return 0
+  tell application "Google Chrome"
+    set ws to (every window whose URL of active tab contains h)
+    set n to count of ws
+    repeat with w in ws
+      close w
+    end repeat
+    return n
+  end tell
+end run"""
+
+
+def close_window_with(part: str) -> int:
+    """Close the Chrome windows whose current page address contains `part` (a plugin's page on the right half). Never Echo's own window."""
+    if not part or part in ("127.0.0.1", "localhost", "8765"):
+        return 0
+    try:
+        r = subprocess.run(["osascript", "-e", _CLOSE_WINDOW_SCRIPT, part], capture_output=True, text=True, timeout=15)
+        return int(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip().isdigit() else 0
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return 0
 
 
 def run_close(host: str) -> int | None:
@@ -552,7 +592,7 @@ def duck_music(on: bool) -> str:
 _SCREEN: list[int] = []
 
 
-def right_half() -> list[str]:
+def right_half(frac: float = 0.5) -> list[str]:
     """Chrome flags that put a new window on the RIGHT half of the main screen (the owner, 2026-11-05: Echo's window is the
     left half; pages, photos etc. go on the right). Measured: honoured both when Chrome starts and when it's open."""
     if not _SCREEN:
@@ -565,7 +605,36 @@ def right_half() -> list[str]:
         if len(_SCREEN) != 2:
             _SCREEN[:] = [2560, 1080]
     w, h = _SCREEN
-    return [f"--window-position={w // 2},0", f"--window-size={w - w // 2},{h}"]
+    pane = int(w * min(0.75, max(0.5, frac or 0.5)))
+    return [f"--window-position={w - pane},0", f"--window-size={pane},{h}"]
+
+
+def place_pane(frac: float) -> bool:
+    """Chrome keeps its remembered window place when it is already running, so the size flags are not enough: set the pane window's bounds directly (right edge of the screen, `frac` wide)."""
+    right_half(frac)
+    w, h = _SCREEN
+    left = w - int(w * min(0.75, max(0.5, frac or 0.5)))
+    script = ('on run argv\ntell application "Google Chrome"\n  set n to 0\n  repeat with w in windows\n    try\n      if (URL of active tab of w) contains (item 1 of argv) then\n'
+              '        set bounds of w to {(item 2 of argv) as integer, 0, (item 3 of argv) as integer, (item 4 of argv) as integer}\n        set n to n + 1\n      end if\n    end try\n  end repeat\n  return n\nend tell\nend run')
+    for _ in range(12):       # the window takes a moment to appear
+        try:
+            r = subprocess.run(["osascript", "-e", script, "/plugin.html", str(left), str(w), str(h)], capture_output=True, text=True, timeout=6)
+            if r.returncode == 0 and r.stdout.strip().isdigit() and int(r.stdout.strip()) > 0:
+                return True
+        except (OSError, subprocess.SubprocessError):
+            return False
+        time.sleep(0.4)
+    return False
+
+
+def window_open(part: str) -> bool:
+    """Is a Chrome window showing a page whose address contains `part` (a plugin pane)?"""
+    script = 'tell application "Google Chrome"\n  set n to 0\n  repeat with w in windows\n    try\n      if (URL of active tab of w) contains (item 1 of argv) then set n to n + 1\n    end try\n  end repeat\n  return n\nend tell'
+    try:
+        r = subprocess.run(["osascript", "-e", "on run argv\n" + script + "\nend run", part], capture_output=True, text=True, timeout=6)
+        return r.returncode == 0 and r.stdout.strip().isdigit() and int(r.stdout.strip()) > 0
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def run(action: Action) -> bool:
@@ -581,8 +650,8 @@ def run(action: Action) -> bool:
             if action.play:
                 top = youtube_top(action.play, action.random, action.exclude, action.avoid)
                 if top:
-                    url = top + ("&authuser=" + url.split("authuser=")[-1] if "authuser=" in url else "")
-            args = ["open", "-na", "Google Chrome", "--args", "--new-window", *right_half()] + ([url] if url else [])
+                    url = top + "&authuser=" + (url.split("authuser=")[-1] if "authuser=" in url else OWNER)
+            args = ["open", "-na", "Google Chrome", "--args", "--new-window", *right_half(action.width)] + ([url] if url else [])
             subprocess.run(args, check=True, timeout=15, capture_output=True)
             action.opened = url
         return True

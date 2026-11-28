@@ -52,6 +52,35 @@ on run argv
 end run
 """
 
+# Same as TEXT_AS, then one picture (a file path passed as an argument, never pasted into the script) as a second message.
+TEXT_PIC_AS = r"""
+on run argv
+  set num to item 1 of argv
+  set msg to item 2 of argv
+  set pic to POSIX file (item 4 of argv)
+  tell application "Messages"
+    set smsAcct to missing value
+    set imAcct to missing value
+    repeat with a in every account
+      try
+        set t to service type of a
+        if t is SMS and enabled of a then set smsAcct to a
+        if t is iMessage and enabled of a then set imAcct to a
+      end try
+    end repeat
+    if imAcct is not missing value and (item 3 of argv) is "imessage" then
+      send msg to participant num of imAcct
+      send pic to participant num of imAcct
+      return "imessage"
+    end if
+    if smsAcct is missing value then error "Text message forwarding from the iPhone is off."
+    send msg to participant num of smsAcct
+    send pic to participant num of smsAcct
+    return "sms"
+  end tell
+end run
+"""
+
 HISTORY_AS = r"""
 on run argv
   set num to item 1 of argv
@@ -144,7 +173,12 @@ class MacPhone:
         (d / "outbox.jsonl").chmod(0o600)
         return rec
 
-    def text(self, user: str, name: str, number: str, body: str) -> dict:
+    def text(self, user: str, name: str, number: str, body: str, image: Path | None = None) -> dict:
+        """`image`: an optional picture sent right after the text (only a .jpg/.png under 8 MB inside a folder named pics, which only Echo's greetings write to)."""
+        if image is not None:
+            image = Path(image).resolve()
+            if image.parent.name != "pics" or image.suffix.lower() not in (".jpg", ".jpeg", ".png") or not image.is_file() or image.stat().st_size > 8_000_000:
+                raise PhoneError("That picture can't be sent.")
         body = (body or "").strip()
         if not body:
             raise PhoneError("The text is empty.")
@@ -156,11 +190,12 @@ class MacPhone:
         except PhoneError:
             had_imessage = False
         try:
-            how = self._osa("as", TEXT_AS, num, body, "imessage" if had_imessage else "sms")
+            how = (self._osa("as", TEXT_PIC_AS, num, body, "imessage" if had_imessage else "sms", str(image)) if image is not None
+                   else self._osa("as", TEXT_AS, num, body, "imessage" if had_imessage else "sms"))
         except PhoneError as e:
             self._log(user, {"kind": "text", "name": name, "number": num, "text": body, "ok": False, "error": str(e)})
             raise
-        return self._log(user, {"kind": "text", "name": name, "number": num, "text": body, "ok": True, "how": how})
+        return self._log(user, {"kind": "text", "name": name, "number": num, "text": body, "ok": True, "how": how, **({"picture": image.name} if image is not None else {})})
 
     def call(self, user: str, name: str, number: str) -> dict:
         num = dialable(number)

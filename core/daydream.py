@@ -34,7 +34,8 @@ log = logging.getLogger("echo.daydream")
 CONFIG = Path(__file__).resolve().parents[1] / "config" / "echo.yaml"   # tests point this elsewhere
 
 DEFAULTS = {"enabled": False, "owner_machine": "", "max_parts": 4, "task_timeout_s": 480, "local_think": False,
-            "tower": {"use": True, "timeout_s": 90, "max_tokens": 500, "wake": True, "wake_wait_s": 150},
+            "tower": {"use": True, "timeout_s": 90, "max_tokens": 500, "wake": True, "wake_wait_s": 150,
+              "escalate": False, "large_timeout_s": 150},   # escalate: re-draft flagged parts on the larger model (needs the tower side, protocol rev h)
             "claude": {"use": True},
             "consistency_runs": 3,
             "training": {"enabled": False, "min_examples": 50, "min_score": 0.8, "where": "mac_overnight",
@@ -131,6 +132,7 @@ class Result:
     issues: list[dict] = field(default_factory=list)                    # the critic's mistakes / gaps / invented facts
     final_issues: list[dict] = field(default_factory=list)              # mistakes / invented facts in the merged answer
     started: float = field(default_factory=time.time)
+    escalated: int = 0                                                  # parts the tower redrafted on its larger model after the review
     revised: bool = False                                               # the answer was rewritten after the final check
     ms: dict[str, int] = field(default_factory=dict)
     tokens: dict[str, int] = field(default_factory=dict)
@@ -303,7 +305,7 @@ async def wake_tower(wait_s: float, transport: httpx.AsyncBaseTransport | None =
 
 def tower_drafter(cfg: dict, transport: httpx.AsyncBaseTransport | None = None) -> Drafter:
     """The tower's model drafts every part through the bridge (daydream_request → daydream_draft)."""
-    async def draft(task: str, parts: list[str], did: str = "") -> list[str | None] | None:
+    async def draft(task: str, parts: list[str], did: str = "", tier: str = "default") -> list[str | None] | None:
         t = cfg["tower"]
         if t.get("wake", True) and not await wake_tower(t.get("wake_wait_s", 150), transport):
             log.info("tower drafts: tower didn't come up after a wake")
@@ -311,13 +313,22 @@ def tower_drafter(cfg: dict, transport: httpx.AsyncBaseTransport | None = None) 
         async with httpx.AsyncClient(timeout=t["timeout_s"] + 15, transport=transport) as c:
             r = await c.post(f"{BRIDGE}/daydream/request", json={
                 "daydream_id": did or uuid.uuid4().hex[:16], "task": task, "parts": parts,
-                "max_tokens": t["max_tokens"], "deadline_s": t["timeout_s"]})
+                "max_tokens": t["max_tokens"], "deadline_s": t["timeout_s"],
+                **({"model_tier": tier} if tier != "default" else {})})      # rev h: "large" = the tower swaps in its bigger model for this request
             out = r.json()
         if out.get("status") != "ok":
             log.info("tower drafts: %s %s", out.get("status"), out.get("reason", ""))
             return None
         return out.get("drafts") or None
     draft.wants_id = True
+
+    async def escalate(task: str, parts: list[str], did: str = "") -> list[str | None] | None:
+        """The same parts again on the tower's LARGER model (Bonsai 27B), after the reviewer flagged the first draft. The tower swaps models for this
+        and back again when it is idle; a longer deadline covers the swap. None = it couldn't (busy, a game is running, an old tower): keep the first draft."""
+        t = cfg["tower"]
+        big = dict(cfg, tower=dict(t, timeout_s=int(t.get("large_timeout_s", 150))))
+        return await tower_drafter(big, transport)(task, parts, did, tier="large")
+    draft.escalate = escalate
     return draft
 
 
@@ -431,6 +442,31 @@ async def run(task: str, local: Local, cfg: dict, drafters: dict[str, Drafter] |
             log.warning("daydream critic failed: %s", type(e).__name__)
             res.helpers["critic"] = "failed"
         res.ms["critique"] = round((time.time() - t3) * 1000)
+
+    esc = getattr(drafters.get("tower") if drafters else None, "escalate", None)
+    if esc and cfg.get("tower", {}).get("escalate") and res.drafts.get("tower") and res.issues:
+        flagged = sorted({int(x["part"]) - 1 for x in res.issues if "tower" in str(x.get("draft", "")).lower()
+                          and isinstance(x.get("part"), int) and 0 < x["part"] <= len(res.parts) and res.drafts["tower"][x["part"] - 1]})
+        if flagged:
+            t5 = time.time()
+            try:
+                better = await esc(task, [res.parts[i] for i in flagged], res.id)
+            except Exception as e:  # noqa: BLE001
+                log.warning("daydream escalate failed: %s", type(e).__name__)
+                better = None
+            res.ms["escalate"] = round((time.time() - t5) * 1000)
+            if better:
+                done = []
+                for i, d in zip(flagged, better):
+                    if d:
+                        res.drafts["tower"][i] = d
+                        done.append(i + 1)
+                if done:   # the review of the OLD drafts no longer applies to these parts
+                    res.escalated = len(done)
+                    res.issues = [x for x in res.issues if not ("tower" in str(x.get("draft", "")).lower() and x.get("part") in done)]
+                    critique = (critique + f"\n(The tower's larger model redrafted part{'s' if len(done) > 1 else ''} "
+                                f"{', '.join(map(str, done))} after this review; the newer draft replaces the one criticised.)").strip()
+                    log.info("daydream: %d part(s) redrafted on the tower's larger model in %d ms", len(done), res.ms["escalate"])
 
     await emit("merge")
     t4 = time.time()

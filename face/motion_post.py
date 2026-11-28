@@ -31,7 +31,7 @@ def post(motion_dir: Path) -> dict:
                                    capture_output=True, text=True).stdout)
         clips.append({"name": name, "file": out.name, "seconds": round(dur, 2), "driving": f"driving/{name}.mp4"})
     meta = {"version": 1, "clips": clips, "width": SIZE[0], "height": SIZE[1],
-            "note": "Idle motion transferred from the owner's own phone videos onto their photo (LivePortrait)."}
+            "note": "Idle motion transferred from the owner's own phone videos onto his photo (LivePortrait)."}
     (motion_dir / "motion.json").write_text(json.dumps(meta, indent=2))
     return meta
 

@@ -47,7 +47,7 @@ def test_note_lists_only_working_abilities():
     m = selfmodel.build({"voice": True, "stt": False, "remember": True})
     n = selfmodel.note(m)
     assert "talk in the owner's voice" in n and "remember what I'm told" in n and "hear speech" not in n
-    assert "send email" in n and n.startswith("[About me, checked facts") and "I'm Echo" in n
+    assert "without approval" in n and n.startswith("[About me, checked facts") and "I'm Echo" in n          # 11-17: texts, calls, reminders, calendar and email exist only as approved errands
 
 
 class Capture(EchoBackend):

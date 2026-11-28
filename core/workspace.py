@@ -33,12 +33,15 @@ class TurnRecord:
     remembered: bool = False             # "remember that…" saved a memory this turn
     hints: list[str] = field(default_factory=list)       # one-time notes added: follow / ask / not_done / voice_ask
     memory_ids: list[int] = field(default_factory=list)  # memories retrieval put in the prompt
+    insight_ids: list[int] = field(default_factory=list)  # Phase 6: the approved dream insight (if any) that rode along as a labelled note; ids only
     recall_ms: float | None = None
     meaning_search: bool | None = None                 # False = the query vector timed out (>1 s): keywords only
     tools: list[str] = field(default_factory=list)       # tool names + ok/no, no addresses
     llm_calls: int = 0
     prompt_tokens: int | None = None
     reply_tokens: int | None = None
+    prompt_ms: int | None = None                       # Echo Evolve (2026-11-13, proposal #5): how long the model spent READING the prompt (numbers only)
+    load_ms: int | None = None                         # ...and loading itself into memory; first_ms minus these two = everything else (searches, waiting for the model, tools)
     first_ms: int | None = None
     total_ms: int | None = None
     plan: dict = field(default_factory=dict)            # Stage 2a: core/controller.py's decision (shadow, not used)

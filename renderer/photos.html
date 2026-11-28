@@ -81,7 +81,7 @@ function render() {
     try { const c = await api('photos/categories', json('POST', { label })); cat = c.id; await load(); } catch (e) { msg(e.message); } };
   T.appendChild(add);
   const label = data.categories.find(c => c.id === cat).label;
-  $('drop').textContent = `Or drop photos for “${label}” into EchoPersona-Data/staging/photos/${cat}/ on the data drive, then press Look for new photos.`;
+  $('drop').textContent = `Or drop photos for “${label}” into EchoPersona-Data/staging/photos/${cat}/ on the Samsung SSD, then press Look for new photos.`;
   const d = data.describing; $('describeAll').disabled = d.running;
   $('describeAll').textContent = d.running ? `Echo is describing… ${d.done} of ${d.total}` : 'Ask Echo to describe waiting photos';
   const f = $('filter').value, L = $('lib'); L.innerHTML = '';
@@ -129,7 +129,7 @@ $('describeAll').onclick = async () => { try { await api('photos/describe', json
 async function gpLoad() {
   const g = await api('face/google'), el = $('gp'); el.innerHTML = '';
   if (!g.set_up) { el.textContent = 'Google Photos: not set up yet (docs/GOOGLE_SETUP.md).'; el.className = 'counts'; return; }
-  if (!g.accounts.length) { const a = document.createElement('a'); a.href = '/api/face/google/connect'; a.target = '_blank'; a.textContent = 'Connect Google Photos'; el.appendChild(a); return; }
+  if (!g.accounts.length) { const a = document.createElement('a'); a.href = '/api/face/google/connect?hint=batts3786%40gmail.com'; a.target = '_blank'; a.textContent = 'Connect Google Photos'; el.appendChild(a); return; }
   const go = document.createElement('button'); go.textContent = 'Pick from Google Photos'; el.appendChild(go);
   go.onclick = async () => {
     const win = window.open('about:blank', '_blank'); go.disabled = true;

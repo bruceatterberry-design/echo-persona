@@ -87,17 +87,32 @@ class Speaker(private val link: () -> EchoLink?) {
     private val clips = java.util.concurrent.ConcurrentLinkedQueue<Clip>()
     @Volatile private var out: Out? = null
     @Volatile private var gen = 0
+    private val preset = java.util.concurrent.ConcurrentHashMap<String, Pair<ByteArray, Int>>()
+
+    /** Audio already on the tablet for this exact sentence (e.g. a dice roll stitched from stored numbers): say(text) plays it at once, no trip to the Mac. */
+    fun preload(text: String, pcm: ByteArray, rate: Int) { preset[text] = pcm to rate }
 
     private companion object {
-        const val START_MS = 450      // reserve before a sentence starts (the Mac sends ~0.8 s pieces)
+        const val START_MS = 450      // reserve before a later sentence starts (the Mac sends ~0.8 s pieces)
+        const val FIRST_MS = 1600     // 11-16: the FIRST sentence of a reply is made while the LLM is still working (logs: ~0.9x real time), so it gets a bigger head start or it runs dry mid-sentence
         const val REFILL_MS = 1300    // reserve after running dry in the middle of a sentence
         const val MAX_FILL_MS = 4000  // never wait longer than this (the track holds 6 s)
         const val LOW_MS = 80         // "about to run dry"
         const val GRACE_MS = 600L     // after the last sound, wait this long for another sentence before closing
     }
 
-    @Synchronized fun say(sentence: String) {
-        if (sentence.isBlank()) return
+    /** 4. Open the tablet's audio output once, early (and let go at once), so the first sentence does not wait for the sound system to wake. No microphone is touched. */
+    fun prime() { Thread { try { AudioTrack.Builder().setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+        .setAudioFormat(AudioFormat.Builder().setSampleRate(24000).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
+        .setBufferSizeInBytes(4800).setTransferMode(AudioTrack.MODE_STREAM).build().release() } catch (_: Exception) { } }.start() }
+
+    /** the owner, 2026-11-13: the Mute button. While true, nothing is spoken on this tablet (the words still appear). */
+    @Volatile var muted = false
+
+    @Synchronized fun say(raw: String) {
+        if (muted) return
+        val sentence = SpokenText.clean(raw)          // no web addresses, citation numbers or markdown: a voice chokes on them and the speech stutters
+        if (sentence.isBlank() || sentence.none { it.isLetterOrDigit() }) return
         if (job?.isActive != true) { val q = queue; val g = gen; job = scope.launch { loop(q, g) } }
         queue.trySend(sentence)
     }
@@ -114,8 +129,15 @@ class Speaker(private val link: () -> EchoLink?) {
     private inner class Clip(val text: String) {
         val chunks = java.util.concurrent.LinkedBlockingQueue<ByteArray>()
         @Volatile var rate = 24000
-        private val call = link()?.ttsCall(text)
+        private val pre = preset.remove(text) ?: PhraseVoice.get(text)?.let { it to PhraseVoice.RATE }   // a line stored on the tablet plays at once
+        private val call = if (pre == null) link()?.ttsCall(text) else null
         init {
+            if (pre != null) {
+                rate = pre.second
+                var i = 0
+                while (i < pre.first.size) { val e = minOf(i + 8192, pre.first.size); chunks.put(pre.first.copyOfRange(i, e)); i = e }
+                chunks.put(ByteArray(0))
+            } else {
             clips.add(this)
             Thread {
                 try {
@@ -129,6 +151,7 @@ class Speaker(private val link: () -> EchoLink?) {
                 } catch (_: Exception) { }
                 finally { chunks.put(ByteArray(0)); clips.remove(this) }
             }.start()
+            }
         }
         fun cancel() { try { call?.cancel() } catch (_: Exception) {} }
     }
@@ -139,11 +162,11 @@ class Speaker(private val link: () -> EchoLink?) {
             speaking.value = true
             val o = Out(level).also { out = it }
             try {
-                var cur: Clip? = Clip(first)
+                var cur: Clip? = Clip(first); var firstOfReply = true
                 while (cur != null) {
                     var next: Clip? = null
                     val prefetch = { if (next == null) next = q.tryReceive().getOrNull()?.let { Clip(it) } }
-                    play(cur, o, prefetch)
+                    play(cur, o, prefetch, if (firstOfReply) FIRST_MS else START_MS); firstOfReply = false
                     prefetch()
                     if (next == null) {                                 // nothing queued: play out, then a short grace
                         var quietSince = 0L
@@ -166,8 +189,8 @@ class Speaker(private val link: () -> EchoLink?) {
         }
     }
 
-    private suspend fun play(clip: Clip, o: Out, prefetch: () -> Unit) {
-        var filling = false; var target = START_MS; var wroteAny = false
+    private suspend fun play(clip: Clip, o: Out, prefetch: () -> Unit, startMs: Int) {
+        var filling = false; var target = startMs; var wroteAny = false
         var firstAt = 0L; var gotMs = 0L
         // Ran dry mid-sentence: if the Mac is making speech slower than real time, refill enough that the rest of the
         // sentence plays through without another pause (length guessed from the text, ~14 characters a second).
@@ -189,7 +212,7 @@ class Speaker(private val link: () -> EchoLink?) {
             }
             if (b.isEmpty()) break                                      // end of this sentence
             if (!o.open(clip.rate)) return
-            if (!filling && o.bufferedMs() < LOW_MS) { o.pause(); filling = true; target = if (wroteAny) refill() else START_MS }
+            if (!filling && o.bufferedMs() < LOW_MS) { o.pause(); filling = true; target = if (wroteAny) refill() else startMs }
             if (firstAt == 0L) firstAt = System.currentTimeMillis()
             gotMs += b.size * 500L / clip.rate
             o.write(b)
@@ -284,6 +307,19 @@ private class Out(private val level: MutableStateFlow<Float>) {
     fun close() {
         synchronized(this) { try { t?.stop() } catch (_: Exception) {}; try { t?.release() } catch (_: Exception) {}; t = null }
         playing = false; dead = true
+    }
+}
+
+/** What a voice can say (the same rules as core/schema.py tidy_for_voice, which the Mac window uses). */
+object SpokenText {
+    private val URL = Regex("""(?:https?://|www\.)[^\s)\]>]+""", RegexOption.IGNORE_CASE)
+    private val LABEL = Regex("""\b(VERIFIED|UNCERTAIN|HYPOTHESIS|RETRACTED)\b""")
+    fun clean(s: String): String {
+        var t = URL.replace(s) { m -> Regex("""[.,;:!?]*$""").find(m.value)?.value ?: "" }
+        t = t.replace(Regex("""\(\s*\)|\[\s*]|\(\s*[,;]\s*\)"""), "").replace(Regex("""\[\d{1,3}]"""), "")
+        t = t.replace(Regex("""[*_`#]+"""), "").replace(Regex("""(?m)^[ \t]*[-•]\s+"""), "")
+        t = LABEL.replace(t) { it.value.lowercase().replaceFirstChar { c -> c.uppercase() } }
+        return t.replace(Regex("""[ \t]{2,}"""), " ").replace(Regex("""\s+([.,!?;:])"""), "$1").trim()
     }
 }
 

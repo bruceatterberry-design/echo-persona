@@ -23,10 +23,19 @@
   #privacy.on { color: var(--err); font-weight: 600; }
   #micBtn.rec { background: var(--err); border-color: var(--err); color: #fff; }
   select { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; font-size: 12px; padding: 3px 6px; max-width: 150px; }
+  /* Stop sign + mute (the owner, 2026-11-13): bottom right of Echo's stage, under the ring */
+  #quick { position: absolute; right: 22px; bottom: 20px; display: flex; align-items: center; gap: 12px; }
+  #muteBtn { width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--line); background: var(--panel); color: var(--text); font-size: 17px; cursor: pointer; padding: 0; }
+  #muteBtn.on { background: #3a1616; border-color: var(--err); }
+  #stopBtn { width: 62px; height: 62px; border: 0; padding: 0; cursor: pointer; background: #fff; clip-path: polygon(29.3% 0, 70.7% 0, 100% 29.3%, 100% 70.7%, 70.7% 100%, 29.3% 100%, 0 70.7%, 0 29.3%); opacity: .45; transition: opacity .2s; }
+  #stopBtn span { position: absolute; inset: 3px; display: grid; place-items: center; background: #c62828; color: #fff; font: 800 13px/1 -apple-system, system-ui, sans-serif; letter-spacing: .04em;
+                  clip-path: polygon(29.3% 0, 70.7% 0, 100% 29.3%, 100% 70.7%, 70.7% 100%, 29.3% 100%, 0 70.7%, 0 29.3%); }
+  #stopBtn { position: relative; } #stopBtn.live { opacity: 1; } #stopBtn:focus-visible, #muteBtn:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
   #health { position: absolute; top: 18px; right: 20px; font-size: 12px; color: var(--dim); }
   #side { display: flex; flex-direction: column; min-height: 0; }
   header { padding: 18px 22px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; }
   header h1 { margin: 0; font-weight: 300; letter-spacing: .3em; font-size: 16px; }
+  header { flex-wrap: wrap; gap: 8px; } header > div { flex-wrap: wrap; justify-content: flex-end; row-gap: 6px; }
   label { font-size: 12px; color: var(--dim); display: flex; gap: 6px; align-items: center; cursor: pointer; }
   #log { flex: 1; overflow-y: auto; padding: 20px 22px; display: flex; flex-direction: column; gap: 14px; }
   .m { max-width: 85%; padding: 10px 14px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); white-space: pre-wrap; }
@@ -89,10 +98,11 @@
   <div id="trainHint" class="trainhint" aria-live="polite"></div>
   <div id="dayHint" class="trainhint dayhint" aria-live="polite" hidden></div>
   <label id="debugWrap" style="position:absolute;bottom:80px;left:50%;transform:translateX(-50%);display:none"><input type="checkbox" id="debugHear"> Show what I hear (testing)</label>
+  <div id="quick"><button id="muteBtn" type="button" title="Mute Echo's voice" aria-label="Mute Echo's voice">🔊</button><button id="stopBtn" type="button" title="Stop Echo and clear the request" aria-label="Stop Echo and clear the request"><span>STOP</span></button></div>
   <div id="state" role="status"><span id="dot"></span><span id="stateText">connecting</span><span id="ddBadge" title="Daydream is on: say “wake up” to stop" hidden><span id="ddDot"></span>daydream</span></div>
 </section>
 <section id="side">
-  <header><h1>ECHO PERSONA</h1><div style="display:flex;gap:14px;align-items:center"><label><input type="checkbox" id="speak" checked> Speak</label><select id="voice" aria-label="Voice"><option value="__own__">My voice</option></select><label>Listen <select id="listen" aria-label="Listening mode"><option value="ptt">Push-to-talk</option><option value="handsfree">Hands-free</option><option value="wake">“Hey Echo”</option></select></label><button id="memBtn" style="padding:4px 12px;font-size:12px">What I remember</button><a href="/studio.html" target="_blank" style="font-size:12px;color:var(--accent)">Avatar Collector</a><a href="/face.html" target="_blank" style="font-size:12px;color:var(--accent)">My face</a><a href="/personality.html" target="_blank" style="font-size:12px;color:var(--accent)">How I talk</a><a href="/photos.html" target="_blank" style="font-size:12px;color:var(--accent)">Photos</a><a href="/memories.html" target="_blank" style="font-size:12px;color:var(--accent)">My memories</a><a href="/voices.html" target="_blank" style="font-size:12px;color:var(--accent)">Who’s talking</a><a href="http://127.0.0.1:8772/" target="_blank" style="font-size:12px;color:var(--accent)" title="Link a phone or tablet, see linked devices, remove one">Echo Link</a><a href="/status.html" target="_blank" style="font-size:12px;color:var(--accent)">Status</a></div></header>
+  <header><h1>ECHO</h1><div style="display:flex;gap:14px;align-items:center"><button id="respawnBtn" hidden style="padding:4px 12px;font-size:12px" title="Bring the loaded NewTricks plugin's pane back into view">Respawn pane</button><label><input type="checkbox" id="speak" checked> Speak</label><select id="voice" aria-label="Voice"><option value="__owner__">the owner (my voice)</option></select><label>Listen <select id="listen" aria-label="Listening mode"><option value="ptt">Push-to-talk</option><option value="handsfree">Hands-free</option><option value="wake">“Hey Echo”</option></select></label><button id="memBtn" style="padding:4px 12px;font-size:12px">What I remember</button><a href="/studio.html" target="_blank" style="font-size:12px;color:var(--accent)">Avatar Collector</a><a href="/face.html" target="_blank" style="font-size:12px;color:var(--accent)">My face</a><a href="/greetings.html" target="_blank" style="font-size:12px;color:var(--accent)">Greetings</a><a href="/photos.html" target="_blank" style="font-size:12px;color:var(--accent)">Photos</a><a href="/personality.html" target="_blank" style="font-size:12px;color:var(--accent)">How I talk</a><a href="/memories.html" target="_blank" style="font-size:12px;color:var(--accent)">My memories</a><a href="/voices.html" target="_blank" style="font-size:12px;color:var(--accent)">Who’s talking</a><a href="/teacher.html" target="_blank" style="font-size:12px;color:var(--accent)">the loved one’s documents</a><a href="http://127.0.0.1:8772/" target="_blank" style="font-size:12px;color:var(--accent)" title="Link a phone or tablet, see linked devices, remove one">Echo Link</a><a href="/newtricks.html" target="_blank" style="font-size:12px;color:var(--accent)" title="Echo plugins from the newtricks repository: load and offload">#NewTricks</a><a href="/status.html" target="_blank" style="font-size:12px;color:var(--accent)">Status</a></div></header>
   <div id="log" aria-live="polite"></div>
   <form id="f"><input type="text" id="q" placeholder="Talk to Echo…" autocomplete="off" aria-label="Message"><button type="button" id="micBtn" title="Click, or hold Space, to talk" aria-label="Talk">🎙</button><button>Send</button></form>
 </section>
@@ -117,7 +127,7 @@ let t0 = performance.now();
 const P = { ready: false, img: {}, meta: null, cur: 'neutral', prev: null, fadeStart: 0, holdUntil: 0, wasSpeaking: false,
             vis: 'rest', visPrev: 'rest', visAt: 0, cand: 'rest', candN: 0, style: 'relaxed', jaw: 0, blinkAt: 0, nextBlink: 3000,
             pose: 'C', posePrev: 'C', poseAt: 0, nextPose: 2500, poses: false,
-            clips: [], clip: null, motion: 0 };   // idle motion from the owner's own videos (0 = talking frames, 1 = their motion)
+            clips: [], clip: null, motion: 0 };   // idle motion from the owner's own videos (0 = talking frames, 1 = his motion)
 async function loadMotion() {
   try {
     const meta = await (await fetch('/api/face/motion')).json();
@@ -196,7 +206,7 @@ function drawPhoto(now) {
   // mouth: sound class from the owner's voice as it plays (or a speech-like sequence for the stand-in voice)
   let cls = 'rest', rms = 0;
   if (S.state === 'speaking') {
-    if (ownSpeaking) { cls = visemeNow(); rms = VIS.lastRms || 0; }
+    if (ownerSpeaking) { cls = visemeNow(); rms = VIS.lastRms || 0; }
     else { cls = FAKE_SPEECH[Math.floor(t * 9) % FAKE_SPEECH.length]; rms = 0.03 + 0.05 * Math.abs(Math.sin(t * 7)); }
   }
   // lip style changes only when the new style shows up 2 frames running (no flicker)
@@ -311,7 +321,14 @@ requestAnimationFrame(draw);
 
 // ---------- state + chat ----------
 const $ = id => document.getElementById(id);
+function stopEverything() {   // the Stop sign: Echo stops working on the message (the core cancels it) and his voice goes quiet
+  stopSpeaking();
+  if (held) { clearTimeout(held.timer); held = null; }   // a sentence waiting for its ending is dropped too
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'stop' }));
+  setState('idle');
+}
 function setState(s) {
+  const sb = document.getElementById('stopBtn'); if (sb) sb.classList.toggle('live', s === 'thinking' || s === 'speaking');
   const was = S.state; S.state = s; $('stateText').textContent = s; $('dot').style.background = colors[s] || colors.idle;
   // 2026-11-03 (the owner): when I talk over music, the music goes softer (Echo lowers the YouTube tab) and I'm louder
   try {   // (music is declared further down; this can run before it exists while the page loads)
@@ -398,13 +415,20 @@ function showSources(el, list) {   // titles as plain text; only http(s) links a
   });
   el.appendChild(box); $('log').scrollTop = 1e9;
 }
-const OWN = '__own__';
-let speakGen = 0, ownSpeaking = false, ownAudio = null;
+const OWNER = '__owner__';
+let speakGen = 0, ownerSpeaking = false, ownerAudio = null;
 const ttsCache = new Map();   // short phrases like "Yes?" are reused instantly
 function stopSpeaking() {
+  try {   // Phase 5: if the voice had started and is cut off, tell the core what was actually heard (core/interrupt.py); no effect when it had finished
+    if (V.started && V.full && typeof ws !== 'undefined' && ws && ws.readyState === 1) {
+      const unspoken = V.pending.length + V.queue.reduce((n, q) => n + q.text.length + 1, 0);
+      const heard = V.full.slice(0, Math.max(0, V.full.length - unspoken)).trim();
+      if (heard && unspoken > 0) ws.send(JSON.stringify({ type: 'interrupted', heard }));
+    }
+  } catch (e) { /* never let this break barge-in itself */ }
   speakGen++; speechSynthesis.cancel(); voiceStop();
-  if (ownAudio) { ownAudio.pause(); URL.revokeObjectURL(ownAudio.src); ownAudio = null; }
-  if (ownSpeaking) { ownSpeaking = false; setState('idle'); }
+  if (ownerAudio) { ownerAudio.pause(); URL.revokeObjectURL(ownerAudio.src); ownerAudio = null; }   // interrupted: let the clip go too
+  if (ownerSpeaking) { ownerSpeaking = false; setState('idle'); }
 }
 function fetchVoice(sentence) {
   if (ttsCache.has(sentence)) return Promise.resolve(ttsCache.get(sentence));
@@ -426,10 +450,10 @@ function speechChunks(text) {
   }
   return out;
 }
-async function speakOwn(text) {
+async function speakOwner(text) {
   const gen = ++speakGen;
   const sentences = speechChunks(text);
-  ownSpeaking = true; setState('speaking'); speakStarted = performance.now();
+  ownerSpeaking = true; setState('speaking'); speakStarted = performance.now();
   try {
     let next = fetchVoice(sentences[0]);
     for (let i = 0; i < sentences.length; i++) {
@@ -439,17 +463,17 @@ async function speakOwn(text) {
       await new Promise(res => {
         const url = URL.createObjectURL(blob);   // let each sentence's clip go once it has played (it used to stay in memory)
         const done = () => { URL.revokeObjectURL(url); res(); };
-        ownAudio = new Audio(url);
-        ownAudio.onended = ownAudio.onerror = done; ownAudio.play().catch(done);
+        ownerAudio = new Audio(url);
+        ownerAudio.onended = ownerAudio.onerror = done; ownerAudio.play().catch(done);
       });
       if (gen !== speakGen) return;
     }
   } catch (e) {
     if (gen !== speakGen) return;
     add('My own voice isn’t available right now, so I’m using the stand-in voice.', 'note');
-    ownSpeaking = false; speakSystem(text); return;
+    ownerSpeaking = false; speakSystem(text); return;
   }
-  if (gen === speakGen) { ownSpeaking = false; ownAudio = null; setState('idle'); }
+  if (gen === speakGen) { ownerSpeaking = false; ownerAudio = null; setState('idle'); }
 }
 // ---------- streaming voice: speak while the reply is still being written ----------
 // Text arrives in pieces (deltas). Complete phrases are sent one at a time to the voice service, whose audio
@@ -464,15 +488,16 @@ const V = { gen: 0, pending: '', queue: [], ended: false, pumping: false, ctx: n
             rate: 1.0, started: false, gaps: 0, expr: 'neutral', blinks: 0, blinked: 0 };
 // A blink on request or from a "(blinks)" cue: blink now, then carry on with the natural rhythm.
 function blinkNow() { const now = performance.now(); P.blinkAt = now; P.nextBlink = now + 2500 + Math.random() * 4000; S.blink = 1; }
-const useOwn = () => $('speak').checked && $('voice').value === OWN;
+const useOwner = () => $('speak').checked && $('voice').value === OWNER;
 function voiceStop() {
+  CODE.on = false; CODE.hold = '';
   V.gen++; V.pending = ''; V.queue = []; V.ended = false; V.full = ''; V.chunks = 0; V.failed = false; V.started = false; V.gaps = 0; V.expr = 'neutral'; V.blinks = 0; V.blinked = 0;
   if (V.abort) { V.abort.abort(); V.abort = null; }
   if (V.ctx) { V.ctx.close(); V.ctx = null; V.an = null; }
 }
 function voiceBegin() {
   stopSpeaking();
-  ownSpeaking = true; setState('speaking'); speakStarted = performance.now();  // keeps the mic closed from now on
+  ownerSpeaking = true; setState('speaking'); speakStarted = performance.now();  // keeps the mic closed from now on
 }
 const VOCATIVE = /^\s*(?:owner|owner|daddy|loved_one|honey|hon|sweetheart|echo|dear|darling|love|babe|buddy|son|my (?:friend|dear|love))\b[\s]*[,.!?…;:]/i;
 function takeChunks(final) {
@@ -507,11 +532,21 @@ function takeChunks(final) {
 // that was only "💐" went to the voice service empty, was refused, and the window fell back to the stand-in voice,
 // which then read the emoji out loud ("bouquet"). the owner heard both.
 const EMOJI = /[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{1F3FB}-\u{1F3FF}\u{FE0F}\u{200D}\u{20E3}]/gu;
+// 2026-11-19 (the owner): code blocks are for the screen only; the voice says just the plain-English words around them. Pieces arrive mid-block,
+// so "inside a ``` block" is remembered between pieces (and a half-arrived ``` waits for the next piece).
+const CODE = { on: false, hold: '' };
+function noCode(piece, final) {
+  let t = CODE.hold + String(piece || ''); CODE.hold = '';
+  if (!final) { const m = t.match(/`+$/); const k = m ? m[0].length % 3 : 0; if (k) { CODE.hold = t.slice(-k); t = t.slice(0, -k); } }
+  let out = '';
+  t.split('```').forEach((p, i) => { if (i) CODE.on = !CODE.on; if (!CODE.on) out += p; });
+  return out;
+}
 function noEmoji(text) {
   return String(text || '').replace(EMOJI, '').replace(/[ \t]{2,}/g, ' ').replace(/[ \t]+([.,!?;:])/g, '$1');
 }
 function voiceFeed(delta, final = false) {
-  delta = noEmoji(delta);
+  delta = noEmoji(noCode(delta, final));
   V.full += delta; V.pending += delta;
   for (const c of takeChunks(final)) V.queue.push({ text: c, expr: V.expr, blinks: V.blinks });   // each phrase keeps its own face
   if (final) V.ended = true;
@@ -525,7 +560,7 @@ async function voicePump() {
   } catch (e) {
     if (gen === V.gen && !V.failed) {   // voice service trouble: say the rest with the stand-in voice
       V.failed = true; add('My own voice isn’t available right now, so I’m using the stand-in voice.', 'note');
-      const rest = V.full; const ended = V.ended; voiceStop(); ownSpeaking = false;
+      const rest = V.full; const ended = V.ended; voiceStop(); ownerSpeaking = false;
       if (ended) speakSystem(rest); else V.failed = 'pending-system';
     }
   } finally { V.pumping = false; }
@@ -534,7 +569,7 @@ async function voicePump() {
   if (V.ended) {  // everything scheduled: go idle when the last sound finishes
     const left = V.ctx ? Math.max(0, V.nextTime - V.ctx.currentTime) : 0;
     if (V.gaps) console.info(`voice: ${V.gaps} stall(s) inside a phrase, recent voice speed ${V.rate.toFixed(2)}x`);
-    setTimeout(() => { if (gen === V.gen) { ownSpeaking = false; setState('idle'); } }, left * 1000 + 150);
+    setTimeout(() => { if (gen === V.gen) { ownerSpeaking = false; setState('idle'); } }, left * 1000 + 150);
   }
 }
 async function voicePlay(text, gen, expr = 'neutral', blinks = 0) {
@@ -601,11 +636,19 @@ async function voicePlay(text, gen, expr = 'neutral', blinks = 0) {
     if (w > 0.2) V.rate = 0.6 * V.rate + 0.4 * ((got - gotFirst) / w);
   }
 }
+// Speaking while Echo is still writing makes the voice slower than real time (the voice and the model share the GPU): the stutter. A short answer is spoken as it
+// streams; once two sentences are out and he is still writing, the answer is long, so the rest is held and spoken smoothly when he has finished.
+let heldText = '', fedSentences = 0, holding = false;
+function feedOrHold(t) {
+  if (holding) { heldText += t; return; }
+  voiceFeed(t); fedSentences += (t.match(/[.!?…](?:\s|$)/g) || []).length; if (fedSentences >= 2) holding = true;
+}
 function speak(text) {
-  text = noEmoji(text).trim();
+  CODE.on = false; CODE.hold = '';
+  text = noEmoji(noCode(text, true)).trim();
   if (!$('speak').checked || !text) { setState('idle'); return; }
   stopSpeaking();
-  if ($('voice').value === OWN) return speakOwn(text);
+  if ($('voice').value === OWNER) return speakOwner(text);
   speakSystem(text);
 }
 function speakSystem(text) {
@@ -614,7 +657,7 @@ function speakSystem(text) {
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text); currentUtt = u;
   const v = speechSynthesis.getVoices().find(v => v.name === $('voice').value); if (v) u.voice = v;
-  // Mark "speaking" immediately (not on onstart) so the mic never re-opens in the gap before it talks.
+  // Mark "speaking" immediately (not on onstart) so the mic never re-opens in the gap before he talks.
   setState('speaking'); speakStarted = performance.now();
   u.onend = u.onerror = () => { if (currentUtt === u) { currentUtt = null; setState('idle'); } };
   speechSynthesis.speak(u);
@@ -622,7 +665,7 @@ function speakSystem(text) {
 let currentUtt = null, speakStarted = 0;
 // Safety net: some browsers occasionally never fire onend; don't stay stuck in "speaking".
 setInterval(() => {
-  if (S.state === 'speaking' && !ownSpeaking && !speechSynthesis.speaking && !speechSynthesis.pending && performance.now() - speakStarted > 1500) {
+  if (S.state === 'speaking' && !ownerSpeaking && !speechSynthesis.speaking && !speechSynthesis.pending && performance.now() - speakStarted > 1500) {
     currentUtt = null; setState('idle');
   }
 }, 500);
@@ -634,27 +677,31 @@ function connect() {
   ws.onclose = () => { setState('connecting'); setTimeout(connect, 1500); };
   ws.onmessage = ev => {
     const m = JSON.parse(ev.data);
+    if (m.type === 'plugin_ondemand') add('Loaded the ' + m.name + ' plugin for this message' + (m.unloaded && m.unloaded.length ? ' (' + m.unloaded.join(', ') + ' unloaded to make room)' : '') + '. It unloads itself when idle.', 'meta');
+    if (m.type === 'stopped') { stopSpeaking(); setState('idle'); }
     if (m.type === 'state' && !(m.state === 'idle' && S.state === 'speaking')) setState(m.state);
     if (m.type === 'delta') {
-      if (!live) { live = document.createElement('div'); live.className = 'm'; $('log').appendChild(live); V.blinked = 0; if (useOwn()) voiceBegin(); }
+      if (!live) { live = document.createElement('div'); live.className = 'm'; $('log').appendChild(live); V.blinked = 0; heldText = ''; fedSentences = 0; holding = false; if (useOwner()) voiceBegin(); }
       live.textContent += m.text; $('log').scrollTop = 1e9;
-      if (useOwn() && !V.failed) { V.expr = m.expression; V.blinks = m.blinks || 0; voiceFeed(m.text); }   // face follows the voice
+      if (useOwner() && !V.failed) { V.expr = m.expression; V.blinks = m.blinks || 0; feedOrHold(m.text); }   // face follows the voice
       else {
         S.expr = m.expression; S.intensity = m.expression === 'neutral' ? 0 : 0.3;
         if ((m.blinks || 0) > V.blinked) { V.blinked = m.blinks; blinkNow(); }
       }
     }
     if (m.type === 'reply') {
-      if (!(live && useOwn() && V.failed !== true)) { S.expr = m.expression; S.intensity = m.intensity; }
+      if (!(live && useOwner() && V.failed !== true)) { S.expr = m.expression; S.intensity = m.intensity; }
       if (live) { live.textContent = m.text; const t = document.createElement('div'); t.className = 'meta'; t.textContent = m.expression; live.appendChild(t); }
       else add(m.text, '', m.expression);
       if (pendingSources) { showSources(live || $('log').lastElementChild, pendingSources); pendingSources = null; }
       if (m.fid) addVotes(live || $('log').lastElementChild, m.fid);
       else if (m.ddid) addVotes(live || $('log').lastElementChild, m.ddid, 'daydream');
-      if (live && useOwn() && V.failed !== true) {
-        if (V.failed === 'pending-system') { V.failed = true; speakSystem(V.full); } else voiceFeed('', true);
+      if (live && useOwner() && V.failed !== true) {
+        if (V.failed === 'pending-system') { V.failed = true; speakSystem(V.full); }
+        else { if (heldText) voiceFeed(heldText); heldText = ''; holding = false; voiceFeed('', true); }     // he has finished writing: speak what was held
       } else speak(m.text);
       live = null;
+      keepListeningIfAsked(m.text);
     }
     if (m.type === 'sources') { pendingSources = m.sources; }
     if (m.type === 'music') startMusic(m.url, m.vid);
@@ -670,11 +717,14 @@ function connect() {
 
     if (m.type === 'replay') {   // once I've finished saying "here it is again", send the owner's words again
       const t0 = Date.now();
-      const wait = () => (S.state === 'speaking' || ownSpeaking) && Date.now() - t0 < 30000 ? setTimeout(wait, 300)
+      const wait = () => (S.state === 'speaking' || ownerSpeaking) && Date.now() - t0 < 30000 ? setTimeout(wait, 300)
                                                                    : sendText(m.text, { replay_of: m.entry });
       setTimeout(wait, 1200);
     }   // pages Echo read for this answer (core/tools.py)
     if (m.type === 'error') { add(m.message, 'err'); }
+    if (m.type === 'alert') { showAlert(m); return; }       // a plugin raised an alert (important email, a text, an event starting): a banner, and Echo says it
+    if (m.type === 'plugin_speak') { speak(String(m.text || '').slice(0, 2500)); return; }   // a plugin screen's answer from Echo, read aloud (respects the Speak box and the voice)
+    if (m.type === 'plugin_say') { sendText(String(m.text || '').slice(0, 500)); return; }   // a suggestion tapped on the plugin card (right pane)
     if (m.type === 'stand_down') { standDown(); return; }
     if (m.type === 'history') { $('log').innerHTML = ''; m.turns.forEach(t => add(t.content, t.role === 'user' ? 'you' : '')); }
     if (m.type === 'memory_saved') { add('Remembered: ' + m.memory.content, 'note'); loadMem(); }
@@ -693,6 +743,48 @@ async function health() {
   } catch { $('health').textContent = '● core offline'; $('health').style.color = 'var(--err)'; }
 }
 health(); setInterval(health, 10000);
+
+// ---------- plugin alerts (the owner, 2026-11-12): "Echo, tell me when something important arrives" ----------
+function showAlert(m) {
+  let box = document.getElementById('alertbox');
+  if (!box) { box = document.createElement('div'); box.id = 'alertbox'; box.setAttribute('role', 'alert'); box.style.cssText = 'position:fixed;top:12px;right:12px;z-index:50;display:flex;flex-direction:column;gap:8px;max-width:360px'; document.body.append(box); }
+  const card = document.createElement('div'); card.style.cssText = 'background:#1b1610;border:1px solid ' + (m.level === 'high' ? '#e0a526' : '#5a4a2a') + ';border-radius:14px;padding:10px 14px;color:#f1e6cf;font-size:13px;box-shadow:0 6px 24px #0008;cursor:pointer';
+  const t = document.createElement('div'); t.style.cssText = 'font-weight:600;color:' + (m.level === 'high' ? '#f5c242' : '#d9c28a'); t.textContent = (m.level === 'high' ? '● ' : '') + String(m.title || 'Heads up').slice(0, 120);
+  const b = document.createElement('div'); b.style.opacity = '.85'; b.textContent = String(m.text || '').slice(0, 220); card.append(t, b); box.prepend(card);
+  const done = () => card.remove(); card.onclick = done; setTimeout(done, m.level === 'high' ? 45000 : 20000);
+  while (box.children.length > 4) box.lastChild.remove();
+  if ($('speak').checked && !$('micBtn').classList.contains('rec')) speak(String(m.title || '') + '. ' + String(m.text || '').slice(0, 160));       // not while he is talking
+}
+
+// ---------- NewTricks: bring a closed pane back (the owner, 2026-11-12) ----------
+// The loaded plugin keeps running when its pane is dismissed; this opens the pane (its card) again on the right half. Shown only while a plugin with a pane is loaded.
+let respawnId = '';
+async function respawnCheck() {
+  try {
+    const v = await (await fetch('/api/plugins')).json();
+    const p = (v.running || []).find(r => r.enabled !== false && r.has_ui && !r.background) || (v.running || []).find(r => r.enabled !== false && r.has_ui && r.background && !r.pane_blocked);      // a background plugin's pane is allowed only when nothing else is loaded
+    respawnId = p ? p.id : '';
+    const b = $('respawnBtn'); b.hidden = !respawnId; if (p) b.title = 'Bring the ' + p.name + ' pane back into view';
+  } catch { /* the core is busy: keep what we had */ }
+}
+$('respawnBtn').onclick = async () => {
+  if (!respawnId) return;
+  const b = $('respawnBtn'); b.disabled = true; b.textContent = 'Opening…';
+  try { await fetch('/api/plugins/' + respawnId + '/page', { method: 'POST', headers: { 'x-echo-admin': '1', 'content-type': 'application/json' }, body: JSON.stringify({ screen: '' }) }); } catch { /* ignore */ }
+  b.textContent = 'Respawn pane'; b.disabled = false;
+};
+respawnCheck(); setInterval(respawnCheck, 5000);
+
+// A plugin pane wider than half the screen (Science Lab's charts) overlaps the right of this window: shift everything left by the overlap, so Echo's ring and the chat stay in view (the owner, 2026-11-12).
+let paneExtra = 0;
+async function paneCheck() {
+  try {
+    const p = await (await fetch('/api/plugins/pane')).json();
+    const extra = p.open ? Math.max(0, Math.round((p.width - 0.5) * (screen.availWidth || screen.width))) : 0;
+    if (extra !== paneExtra) { paneExtra = extra; document.documentElement.style.transition = 'padding-right .35s ease'; document.documentElement.style.paddingRight = extra + 'px'; }
+  } catch { /* the core is busy: keep what we had */ }
+}
+paneCheck(); setInterval(paneCheck, 3000);
 
 // ---------- memory panel ----------
 const api = (path, opts = {}) => fetch('/api/' + path, { headers: { 'Content-Type': 'application/json' }, ...opts });
@@ -747,7 +839,8 @@ $('clearConv').onclick = async () => { if (confirm('Clear the conversation from 
 document.addEventListener('keydown', e => { if (e.key === 'Escape') $('mem').classList.remove('open'); });
 $('q').focus();
 
-// ---------- voice picker ----------
+// ---------- voice: male voice picker ----------
+const MALE = ['Aaron','Alex','Daniel','Evan','Fred','Gordon','Lee','Nathan','Oliver','Reed','Rishi','Rocko','Thomas','Tom','Arthur','Eddy','Grandpa','Jamie'];
 let voicesLoaded = false;
 function loadVoices() {
   const current = $('voice').value;
@@ -755,17 +848,18 @@ function loadVoices() {
   if (!vs.length) return;
   const sel = $('voice'), saved = (() => { try { return localStorage.getItem('voice'); } catch { return null; } })();
   sel.innerHTML = '';
-  const bo = document.createElement('option'); bo.value = OWN; bo.textContent = 'My voice'; sel.appendChild(bo);
-  for (const v of vs) {
+  const bo = document.createElement('option'); bo.value = OWNER; bo.textContent = 'the owner (my voice)'; sel.appendChild(bo);
+  const male = vs.filter(v => MALE.some(n => v.name.startsWith(n)));
+  for (const v of [...male, ...vs.filter(v => !male.includes(v))]) {
     const o = document.createElement('option'); o.value = v.name; o.textContent = v.name; sel.appendChild(o);
   }
-  // Every time Echo opens it uses the owner's own voice. A choice made during a session is kept if the list reloads.
-  sel.value = voicesLoaded && current && [...sel.options].some(o => o.value === current) ? current : OWN;
+  // Every time Echo opens he uses the owner's own voice. A choice made during a session is kept if the list reloads.
+  sel.value = voicesLoaded && current && [...sel.options].some(o => o.value === current) ? current : OWNER;
   voicesLoaded = true;
 }
 if ('speechSynthesis' in window) { loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
 $('voice').onchange = () => { try { localStorage.setItem('voice', $('voice').value); } catch {} };
-setTimeout(() => { if ($('voice').value === OWN) fetchVoice('Yes?').catch(() => {}); }, 3000);  // so "Yes?" is instant
+setTimeout(() => { if ($('voice').value === OWNER) fetchVoice('Yes?').catch(() => {}); }, 3000);  // so "Yes?" is instant
 
 // ---------- voice: microphone ----------
 // Modes: ptt (Space / button), handsfree (every utterance goes to Echo),
@@ -774,7 +868,7 @@ setTimeout(() => { if ($('voice').value === OWN) fetchVoice('Yes?').catch(() => 
 // Audio is captured as raw PCM on the audio thread with a 0.6 s pre-roll, so the start of
 // "Hey Echo" is never clipped, and sent as WAV.
 let stream = null, audioCtx = null, proc = null, rate = 48000;
-let recording = false, recMode = 'direct', recStarted = 0, recBuf = [], preroll = [], prerollLen = 0;
+let recAuto = false, recording = false, recMode = 'direct', recStarted = 0, recBuf = [], preroll = [], prerollLen = 0;
 let awakeUntil = 0;       // follow-up window: utterances before this time need no wake word
 let convo = false, convoEnding = false;  // in a conversation started by "Hey Echo"
 const PREROLL_S = 0.6;
@@ -820,21 +914,39 @@ function toWav(chunks) {
   let o = 44; for (const c of chunks) for (const x of c) { v.setInt16(o, Math.max(-1, Math.min(1, x)) * 32767, true); o += 2; }
   return new Blob([buf], { type: 'audio/wav' });
 }
-async function startRec(m = 'direct') {
+async function startRec(m = 'direct', auto = false) {
   if (recording) return;
   if (m === 'direct') stopSpeaking();   // barge-in: talking interrupts Echo
   if (!(await openMic())) return;
   recBuf = preroll.slice(); preroll = []; prerollLen = 0;
-  recMode = m; recStarted = performance.now(); recording = true;
+  recMode = m; recAuto = auto; recStarted = performance.now(); recording = true;
   if (m !== 'wake') { $('micBtn').classList.add('rec'); setState('listening'); }
 }
 function stopRec() {
   if (!recording) return;
   recording = false; $('micBtn').classList.remove('rec');
   const chunks = recBuf; recBuf = [];
-  sendAudio(chunks, recMode);
+  sendAudio(chunks, recMode, recAuto);
 }
-async function sendAudio(chunks, m) {
+// 2026-11-19 (the owner: Echo cuts me off): a pause of 0.75 s ends the recording, but people pause mid-sentence. If what was heard looks unfinished
+// (no full stop, ends on "…" or a comma or on a word like "and"/"the"), wait CONT_MS for the rest; if he goes on, both parts are joined and heard
+// again as one recording. Only for hands-free listening (not the mic button/space bar), and at most twice per sentence.
+const CONT_MS = 2200;
+let held = null;
+const CONNECTORS = /\b(and|but|so|or|because|if|when|while|that|which|who|the|a|an|to|of|with|for|in|on|at|from|about|my|your|our|his|her|their|then|also|like|um|uh|er|hmm|plus|than|as|by|into)$/i;
+function looksIncomplete(t) {
+  t = (t || '').trim();
+  if (t.split(/\s+/).length < 2) return false;
+  if (/(?:\.\.\.|…|[,;:\-—–])["')\]]*$/.test(t)) return true;
+  if (!/[.!?]["')\]]*$/.test(t)) return true;
+  return CONNECTORS.test(t.replace(/[.!?]+["')\]]*$/, ''));
+}
+function deliver(text, speaker) {
+  add(text, 'you', 'spoken'); setState('thinking'); ws.send(JSON.stringify({ text, speaker }));   // who, by voice
+}
+async function sendAudio(chunks, m, auto = false) {
+  let ext = 0;
+  if (held) { clearTimeout(held.timer); chunks = held.chunks.concat(chunks); ext = held.ext; m = held.m; auto = true; held = null; }   // he went on: one recording
   if (mode() === 'ptt') closeMic();
   const samples = chunks.reduce((a, c) => a + c.length, 0);
   if (samples < rate * 0.3) { if (m !== 'wake') setState('idle'); return; }
@@ -854,30 +966,60 @@ async function sendAudio(chunks, m) {
     } else {
       text = (j.text || '').trim();
       if (m === 'convo' && debug) add(`heard: “${text || '(nothing)'}”${j.end ? ' → ending conversation' : ''}`, 'note');
-      if (m === 'convo' && j.end) convoEnding = true;   // let it say goodbye, then stop
+      if (m === 'convo' && j.end) convoEnding = true;   // let him say goodbye, then stop
     }
     if (!text) { if (m !== 'wake') setState('idle'); return; }
-    add(text, 'you', 'spoken'); setState('thinking'); ws.send(JSON.stringify({ text, speaker: j.speaker }));   // who, by voice
-    if ((music || hear) && convo) convoEnding = true;   // music playing: one question per “Hey Echo” (song words aren't him)
+    // 2026-11-19 (the owner): music or a TV may be playing: the conversation goes on (it used to end after every question), but a voice that Echo doesn't recognise as the owner or the loved one
+    // (a singer, the TV) is ignored instead of answered.
+    if ((music || hear) && m !== 'wake' && !['owner', 'loved_one'].includes(String(j.speaker || ''))) { setState('idle'); return; }
+    if (auto && m !== 'wake' && mode() !== 'ptt' && ext < 2 && looksIncomplete(text)) {   // unfinished: listen a moment longer
+      setState('idle');
+      held = { chunks, m, ext: ext + 1, text, speaker: j.speaker, timer: setTimeout(() => { const h = held; held = null; if (h) deliver(h.text, h.speaker); }, CONT_MS) };
+      return;
+    }
+    deliver(text, j.speaker);
   } catch (e) { if (m !== 'wake') { add('I couldn’t make out that recording.', 'err'); setState('idle'); } }
 }
+$('stopBtn').onclick = stopEverything;
+$('muteBtn').onclick = () => { const sp = $('speak'); if (!sp) return; sp.checked = !sp.checked; sp.dispatchEvent(new Event('change')); stopSpeaking(); $('muteBtn').classList.toggle('on', !sp.checked); $('muteBtn').textContent = sp.checked ? '🔊' : '🔇'; };
 $('micBtn').onclick = () => recording ? stopRec() : startRec('direct');
 const typing = () => ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName);
 document.addEventListener('keydown', e => { if (e.code === 'Space' && !e.repeat && !typing()) { e.preventDefault(); startRec('direct'); } });
 document.addEventListener('keyup', e => { if (e.code === 'Space' && !typing()) stopRec(); });
 
 // Voice activity detection with an adaptive noise floor. Half-duplex: it doesn't listen while
-// Echo is thinking or speaking, so it doesn't hear itself from the speakers.
-const VAD = { minStart: 0.015, startX: 3.0, stopX: 1.8, minMs: 120, silenceMs: 750, maxMs: 20000,
-              followMs: 20000,   // conversation ends after this long with nothing said
+// Echo is thinking or speaking, so he doesn't hear himself from the speakers.
+const VAD = { minStart: 0.015, startX: 3.0, stopX: 1.8, minMs: 120, silenceMs: 1500, maxMs: 20000,
+              followMs: 23000,   // conversation ends after this long with nothing said
               holdoffMs: 450 };  // after Echo stops talking, wait for room echo to die down
 let noise = 0.005, loudSince = 0, quietSince = 0, lastState = 'idle', meterT = 0, idleSince = 0;
+// 2026-11-19 (the owner: after Echo asked, the window did not stay open for my answer): when a reply ends with a question, hands-free listening
+// carries on without "Hey Echo" for 30 s (a typed question too, same as the tablet), instead of the usual 20 s after a spoken exchange.
+let askedFollow = false;
+function keepListeningIfAsked(text) {
+  const head = String(text || '').split(/\n?\s*Sources?:/i)[0].trim();
+  if (!/\?["')\]\s]*$/.test(head) || mode() === 'ptt' || music || hear) return;
+  askedFollow = true; convoEnding = false;
+  if (!convo) startConvo(); else awakeUntil = 0;
+}
 function startConvo() { convo = true; convoEnding = false; awakeUntil = 0; setMicIndicator(); }
 function endConvo(why) {
   if (!convo) return;
   convo = false; convoEnding = false; awakeUntil = 0; setMicIndicator();
   add(why + ' Say “Hey Echo” when you want me.', 'note');
 }
+// 2026-11-19 (the owner: "I am on my tablet, not in front of the Mac"): the core knows when a tablet was used in the last 45 s (/api/tablet_active); while it was, this window does not listen.
+let tabletBusy = false;
+setInterval(async () => {
+  try {
+    const a = await (await fetch('/api/tablet_active')).json();
+    if (a.active !== tabletBusy) {
+      tabletBusy = !!a.active;
+      if (tabletBusy) { $('privacy').textContent = '● Mic resting: ' + (a.who ? a.who[0].toUpperCase() + a.who.slice(1) + ' is' : 'someone is') + ' on a tablet'; }
+      else setMicIndicator();
+    }
+  } catch (e) { /* the core is restarting: keep the last state */ }
+}, 2000);
 function vadStep(L) {
   const now = performance.now(), m = mode();
   const start = Math.max(VAD.minStart, noise * VAD.startX), stop = Math.max(VAD.minStart * 0.6, noise * VAD.stopX);
@@ -890,19 +1032,24 @@ function vadStep(L) {
   lastState = S.state;
   if (convo && S.state === 'idle' && !recording) {
     if (convoEnding) endConvo('Conversation ended.');
-    else if (!awakeUntil) awakeUntil = now + VAD.followMs;             // (re)start the follow-up window
+    else if (!awakeUntil) { awakeUntil = now + (askedFollow ? 33000 : VAD.followMs); askedFollow = false; }             // (re)start the follow-up window
     else if (now > awakeUntil) endConvo('I’ll stop listening for now.');
   }
   if (!recording && L < start) noise += (L - noise) * (L < noise ? 0.05 : 0.01);  // learn the room's background level
   if (m === 'ptt') return;
+  if (tabletBusy) {          // someone is using a tablet: this microphone rests (it would hear half of that conversation)
+    if (recording) { recording = false; recBuf = []; $('micBtn').classList.remove('rec'); }
+    loudSince = 0; quietSince = 0;
+    return;
+  }
   if (!recording) {
-    if (S.state !== 'idle' || now - idleSince < VAD.holdoffMs) { loudSince = 0; return; }
+    if (S.state !== 'idle' || (!held && now - idleSince < VAD.holdoffMs)) { loudSince = 0; return; }
     if (L > start) {
       loudSince ||= now;
       if (now - loudSince > VAD.minMs) {
         quietSince = 0;
-        startRec(m === 'handsfree' ? 'direct' : convo ? 'convo' : 'wake');
-        awakeUntil = 0;   // re-armed after its reply
+        startRec(m === 'handsfree' ? 'direct' : convo ? 'convo' : 'wake', true);
+        awakeUntil = 0;   // re-armed after his reply
       }
     } else loudSince = 0;
   } else {
@@ -1054,7 +1201,7 @@ try {
   };
   bc.postMessage('new-tab');
 } catch {}
-// Every time Echo opens it listens for "Hey Echo" (the mic opens; Chrome asks permission once).
+// Every time Echo opens he listens for "Hey Echo" (the mic opens; Chrome asks permission once).
 $('listen').value = 'wake'; $('listen').onchange();
 </script>
 <div id="photo-view" title="Click to close"><button id="photo-close" type="button" aria-label="Close the photo">✕ Close</button><img alt="A photo Echo remembers"><p>Click Close or anywhere, or say "close the picture". It also closes when we talk about something else.</p></div>

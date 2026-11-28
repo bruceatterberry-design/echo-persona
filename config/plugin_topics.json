@@ -1,0 +1,14 @@
+{
+ "_about": "What Echo does when he hears a feeling or a subject (the owner 2026-11-25). action 'open' = load that plugin now (the oldest-loaded one steps aside if too many are on) and show its pane; 'suggest' = Echo offers to open it and opens it if the answer is yes. Edit freely; patterns are case-insensitive regular expressions. cooldown_min = do not repeat for the same rule within that time.",
+ "rules": [
+  {"id": "hungry", "plugin": "meal-planner", "action": "suggest", "cooldown_min": 20,
+   "pattern": "\\b(?:i'?m|im|i am|we'?re|we are|i feel|feeling)\\s+(?:so |really |very |kinda |pretty |getting )?(?:hungry|starving|famished)\\b|\\bwhat (?:should|can|do) (?:i|we) (?:eat|have for (?:dinner|lunch|breakfast|supper))\\b",
+   "note": "[He just said he is hungry or asked what to eat. Reply warmly in one short sentence and OFFER to open the Meal Planner for ideas, a quick meal or a weekly plan. Do not list recipes yourself. If he says yes, it opens.]"},
+  {"id": "sad", "plugin": "wellbeing", "action": "open", "cooldown_min": 30,
+   "pattern": "\\b(?:i'?m|im|i am|i feel|feeling|we'?re|we are)\\s+(?:so |really |very |kind of |kinda |a little |a bit |pretty |just )?(?:sad|down|depressed|lonely|anxious|overwhelmed|hopeless|stressed(?: out)?|upset|heartbroken|grieving|miserable|empty)\\b|\\b(?:my (?:husband|wife|mom|mother|owner|father|son|daughter|brother|sister|friend|baby|dog|cat) (?:just )?(?:died|passed away|passed on))\\b",
+   "note": "[The Mental Wellness Support plugin was just opened for him. Answer gently and briefly: listen first, ask how he is, and mention the plugin only in passing. Do not diagnose or lecture.]"},
+  {"id": "faith", "plugin": "church-companion", "action": "open", "cooldown_min": 30,
+   "pattern": "(?<!oh my )(?<!thank )(?<!for )(?<!swear to )\\bgod\\b(?!\\s*(?:damn|dammit))|\\b(?:jesus|christ(?!mas)|the lord|pray|prayer|praying|prayers|bible|scripture|psalms?|gospel|heaven|religio\\w*|worship|sermon|faith|church)\\b",
+   "note": "[The Church & Bible Companion was just opened on his screen. Respond warmly to what he said; offer a verse or the church's information only if it fits.]"}
+ ]
+}

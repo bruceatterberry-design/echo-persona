@@ -1,17 +1,17 @@
 #!/bin/zsh
 # Build /Applications/Avatar Collector.app (opens the Avatar Collector page: voice recording, phone copy, expressions),
-# give it your face with a red mic badge as its icon, and put it on the Dock. Safe to run again.
-# (Was "Voice Studio" before v0.2.0; the old app and its Dock tile are removed.)
+# give it the owner's face with a red mic badge as its icon, and put it on the Dock. Safe to run again.
+# (Was "Echo Voice Studio" until 2026-10-29; the old app and its Dock tile are removed.)
 set -e
 ROOT="${0:A:h:h}"; A="/Applications/Avatar Collector.app"; T=$(mktemp -d)
-OLD="/Applications/Voice Studio.app"
+OLD="/Applications/Echo Voice Studio.app"
 if [[ -d "$OLD" ]]; then
   rm -rf "$OLD"
   python3 - <<'PY'   # drop the old Dock tile
 import plistlib, subprocess
 raw = subprocess.run(["defaults", "export", "com.apple.dock", "-"], capture_output=True, check=True).stdout
 d = plistlib.loads(raw)
-d["persistent-apps"] = [a for a in d.get("persistent-apps", []) if "/Voice%20Studio.app" not in str(a)]
+d["persistent-apps"] = [a for a in d.get("persistent-apps", []) if "Echo%20Voice%20Studio.app" not in str(a)]
 subprocess.run(["defaults", "import", "com.apple.dock", "-"], input=plistlib.dumps(d), check=True)
 PY
 fi

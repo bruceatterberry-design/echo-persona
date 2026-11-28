@@ -305,12 +305,16 @@ class Link:
                            ti=ts.get("ip", ""))
             return out
 
-    def decide(self, pair_id: str, decision: str) -> dict:
+    def decide(self, pair_id: str, decision: str, code: str | None = None) -> dict:
         with self.lock:
             self._expire()
             p = self.pending.get(pair_id)
             if not p or p.status != "pending":
                 raise LinkError(404, "nothing waiting with that id")
+            if decision in USERS and p.method == "discover" and not secrets.compare_digest(str(code or "").strip().encode(), p.code.encode()):
+                # 11-17 review: a phone found on the network is only trusted if the person types the number the PHONE shows (it comes from this Mac's certificate)
+                self._event("pair_code_mismatch", device=p.device_name)
+                raise LinkError(400, "type the number the phone is showing")
             if decision == "deny":
                 p.status = "denied"
                 self._event("pair_denied", device=p.device_name, method=p.method)
@@ -343,7 +347,7 @@ class Link:
     def pending_list(self) -> list[dict]:
         with self.lock:
             self._expire()
-            return [{"pair_id": p.pair_id, "device": p.device_name, "method": p.method, "code": p.code,
+            return [{"pair_id": p.pair_id, "device": p.device_name, "method": p.method, "code": p.code if p.method != "discover" else "",   # a found phone's number is typed, never shown on the Mac
                      "seconds_left": max(0, int(PAIR_TTL - (self.now() - p.created))), "from": p.addr}
                     for p in self.pending.values() if p.status == "pending"]
 

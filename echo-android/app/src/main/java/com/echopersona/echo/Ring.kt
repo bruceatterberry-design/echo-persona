@@ -56,7 +56,15 @@ fun PresenceRing(state: Presence, level: Float, face: ImageBitmap?, size: Dp, mo
     // Its own clock from the display's frames: Android's "Remove animations" (animator scale 0, on the owner's tablet)
     // freezes normal animations, but not this.
     var frameNanos by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(Unit) { while (true) withFrameNanos { frameNanos = it } }
+    val stateNow by androidx.compose.runtime.rememberUpdatedState(state)
+    // 11-12: idle (and away) only needs a slow drift, so it redraws about 20 times a second instead of every display frame; thinking, listening and speaking stay at full rate
+    LaunchedEffect(Unit) {
+        var last = 0L
+        while (true) withFrameNanos { n ->
+            val calm = stateNow == Presence.IDLE || stateNow == Presence.DISCONNECTED || stateNow == Presence.RECONNECTING
+            if (!calm || n - last >= 50_000_000L) { frameNanos = n; last = n }
+        }
+    }
     val clock = ((frameNanos / 1_000_000L) % 12000L) / 12000f
     val lv by animateFloatAsState(level, tween(90), label = "level")
     val away = state == Presence.DISCONNECTED || state == Presence.RECONNECTING

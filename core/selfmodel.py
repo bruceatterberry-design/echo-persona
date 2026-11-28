@@ -20,8 +20,9 @@ ROOT = Path(__file__).resolve().parents[1]
 CANNOT = [   # (what, why, short form for the Stage 7b note)
     ("see the room or people live through a camera", "no camera input in Echo's conversation code; photos the owner shares "
      "are remembered as descriptions (memory/photos.py)", "see live (no camera)"),
-    ("send email or text messages, or make phone calls", "no messaging code", "send email, texts or calls"),
-    ("set reminders, alarms or calendar events", "no calendar or reminder code", "set reminders or calendar events"),
+    ("send a text or place a call on my own", "texts and calls only happen as errands the owner approves one by one (core/errands.py), "
+     "plus alert texts to the owner (echolink/notify.py); nothing goes out unapproved", "text or call without approval"),
+    ("put a reminder or calendar event in place, or send an email, without the owner's tap", "errands: I prepare it and his tablet opens the calendar entry or email draft for him to confirm (echo-android Errands.kt); nothing is set or sent unapproved", "set reminders, calendar events or email without approval"),
     ("control lights, the thermostat or other smart-home devices", "no device code", "control lights or devices"),
     ("buy things or handle money", "no payment code", "buy things"),
     ("go on the internet by myself", "web tools run only for a message that asks (core/tools.py, permissions + audit)",
@@ -30,6 +31,8 @@ CANNOT = [   # (what, why, short form for the Stage 7b note)
                                                  "approved suggestions or pages someone gives him", None),
     ("change my own code, settings or personality", "no such tool; personality changes go through the owner's review",
      "change my own code"),
+    ("listen while I am speaking", "the microphone only listens between my turns: it is closed while I talk or think, and a tap or the stop button is how someone "
+     "interrupts me (renderer/index.html vadStep; Talk.kt); the owner chose this turn-by-turn design on 2026-11-24", "hear you while I'm talking"),
 ]
 
 # Benchmarks behind the measured limits (docs/cognitive/*.md). (claim, file, how to read it)
@@ -56,12 +59,12 @@ def build(facts: dict) -> dict:
         return {"claim": claim, "how": how, **({"working": ok} if ok is not None else {})}
 
     owner, loved = facts.get("owner", "the owner"), facts.get("loved_one", "the loved one")
-    identity = [item(f"I'm {facts.get('name', 'Echo')}, {owner}'s digital self, speaking as them in the first person",
+    identity = [item(f"I'm {facts.get('name', 'Echo')}, {owner}'s digital self, speaking as him in the first person",
                      "configured"),
                 item(f"I'm mostly here for {loved}", "configured")]
     if facts.get("personality_version"):
         identity.append(item(f"personality version {facts['personality_version']}, with {facts.get('traits', 0)} traits "
-                             f"{owner} approved from their own words", "live"))
+                             f"{owner} approved from his own words", "live"))
 
     caps = []
     def cap(key: str, claim: str):
@@ -74,7 +77,7 @@ def build(facts: dict) -> dict:
     cap("tools", "read a web page or search the web when someone asks")
     cap("browser", f"open saved places or addresses in Chrome ({facts.get('browser_places', 0)} saved places)")
     cap("music", f"play music on YouTube and listen along ({facts.get('music_genres', 0)} genres on my list)")
-    cap("curiosity", f"ask {owner} about their life now and then")
+    cap("curiosity", f"ask {owner} about his life now and then")
     cap("learning", "learn from documents and web pages someone gives me, and notice what I don't know")
     if "photos" in facts:   # approved photos, by category (memory/photos.py)
         ph = facts["photos"]
@@ -123,7 +126,7 @@ def note(model: dict) -> str:
     short = {"speak in": "talk in the owner's voice", "remember what": "remember what I'm told", "hear and": "hear speech",
              "recognise who": "tell the owner's and the loved one's voices apart", "read a web": "read web pages or search when asked",
              "open saved": "open web pages in Chrome", "play music": "play music on YouTube",
-             "ask the owner": "ask the owner about their life", "learn from": "learn from pages or documents I'm given"}
+             "ask the owner": "ask the owner about his life", "learn from": "learn from pages or documents I'm given"}
     can = [v for c in model.get("capabilities", []) if c.get("working")
            for k, v in short.items() if c["claim"].startswith(k)]
     cannot = [short for _, _, short in CANNOT if short]

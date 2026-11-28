@@ -17,8 +17,6 @@ from __future__ import annotations
 import re
 import time
 
-from core import people
-
 REF = re.compile(r"\b(?:it|its|it's|that|this|those|these|them|they|there|the other|which one|which of|"
                  r"the (?:first|second|third|last|same|next) (?:one|photo|picture|thing))\b", re.I)
 # words that make a message stand on its own (it names its subject), even with "that" or "it" in it
@@ -53,7 +51,7 @@ def carryover(store, now: float | None = None) -> tuple[str, list[int]]:
         return "", []
     lines = []
     for r in reversed(rows):
-        who = people.display(r["speaker"]) if r["speaker"] not in (None, "", "unknown", "typed") else "They"
+        who = (r["speaker"] or "").title() if r["speaker"] not in (None, "", "unknown", "typed") else "They"
         said = re.sub(r"\s+", " ", r["content"]).strip()
         lines.append(f"- {who} said: \"{said[:CARRY_CHARS]}{'…' if len(said) > CARRY_CHARS else ''}\"")
     return ("Earlier in this conversation (before the latest break; their exact words, oldest first):\n"

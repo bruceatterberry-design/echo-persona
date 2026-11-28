@@ -71,7 +71,7 @@ def test_consent_required(studio):
 
 
 def test_take_is_immutable_with_checksum(studio):
-    studio.give_consent("Test Person")
+    studio.give_consent("the owner")
     sid = studio.new_session()
     data = voice_like()
     qc = studio.save_take(sid, data, "calm-01")
@@ -85,7 +85,7 @@ def test_take_is_immutable_with_checksum(studio):
 
 
 def test_status_and_stats(studio):
-    studio.give_consent("The owner")
+    studio.give_consent("the owner")
     sid = studio.new_session()
     t1 = studio.save_take(sid, voice_like(6), "calm-01")["take"]
     t2 = studio.save_take(sid, voice_like(6), "calm-02")["take"]
@@ -103,7 +103,7 @@ def test_path_traversal_rejected(studio, sid, take):
 
 
 def test_unknown_prompt_and_session(studio):
-    studio.give_consent("The owner")
+    studio.give_consent("the owner")
     with pytest.raises(StudioError):
         studio.save_take(studio.new_session(), voice_like(), "nope-99")
     with pytest.raises(StudioError):
@@ -124,7 +124,7 @@ def test_api_full_flow(tmp_path):
                               FakeSTT("It's all right. Take a deep breath. We'll figure this out together."), st))
     assert c.get("/api/studio/status").json()["consent"] is None
     assert c.post("/api/studio/session").status_code == 200
-    assert c.post("/api/studio/consent", json={"name": "Test Person"}).json()["scope"]
+    assert c.post("/api/studio/consent", json={"name": "the owner"}).json()["scope"]
     sid = c.post("/api/studio/session").json()["session"]
     qc = c.post(f"/api/studio/take?session={sid}&prompt_id=calm-01", content=voice_like()).json()
     assert qc["read_match"] == 1.0 and qc["verdict"] == "good"

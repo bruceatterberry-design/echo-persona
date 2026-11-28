@@ -34,7 +34,7 @@ def test_carryover_after_a_break(tmp_path):
     s.turns_window()                                                        # back after the break: window keeps 8 turns
     carry, ids = focus.carryover(s, now)
     assert "fix the leaning trellis" in carry and "clematis" in carry and "Cedar" not in carry
-    assert carry.startswith("Earlier in this conversation") and 'Alex said: "I want purple clematis' in carry
+    assert carry.startswith("Earlier in this conversation") and 'the owner said: "I want purple clematis' in carry
     assert len(ids) == 2
     s.set_meta("summarized_upto", str(max(ids) + 1))                        # a note now covers those turns
     assert focus.carryover(s, now) == ("", [])
@@ -42,7 +42,8 @@ def test_carryover_after_a_break(tmp_path):
     assert focus.carryover(s, now + 2 * 86400) == ("", [])                  # too old to carry
 
 
-def test_carryover_reaches_the_prompt_and_stays_stable(tmp_path):
+def test_carryover_reaches_the_prompt_and_stays_stable(tmp_path, monkeypatch):
+    monkeypatch.setenv("ECHO_WINDOW_KEEP", "8"); monkeypatch.setenv("ECHO_WINDOW_MOST", "24")   # this test is about the short window (Phase 1 lengthens the live one)
     from fastapi.testclient import TestClient
     from core.config import PersonaConfig
     from core.llm import EchoBackend

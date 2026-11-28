@@ -1,0 +1,16 @@
+{
+ "enabled": false,
+ "admin": "http://127.0.0.1:47830",
+ "token_file": "~/.echo-mesh/client.token",
+ "models": {
+  "lean_formalize": [
+   "qwen2.5-coder:7b"
+  ],
+  "think": [
+   "qwen3.5:4b"
+  ]
+ },
+ "max_concurrent": 1,
+ "max_wait_s": 12.0,
+ "block_terms": []
+}

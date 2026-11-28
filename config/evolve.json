@@ -1,0 +1,14 @@
+{
+  "providers": {
+    "claude": {
+      "kind": "claude",
+      "enabled": true,
+      "daily_calls": 30
+    },
+    "tower": {
+      "kind": "tower",
+      "enabled": true,
+      "daily_calls": 10
+    }
+  }
+}

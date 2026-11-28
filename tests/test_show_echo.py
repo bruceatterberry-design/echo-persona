@@ -31,7 +31,7 @@ class Seeing(EchoBackend):
 
 
 def talk(c, msg):
-    with c.websocket_connect("/ws?client=phone&user=owner") as ws:
+    with c.websocket_connect("/ws?client=phone&user=owner", headers={"x-echolink-key": c.app.state.phone_key}) as ws:
         ws.receive_json()
         ws.send_json(msg)
         while not ((m := ws.receive_json())["type"] == "state" and m["state"] == "idle"):

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Echo's greetings</title>
+<style>
+:root{color-scheme:dark light;--bg:#14161a;--fg:#eceff4;--mut:#9aa3b2;--card:#1f232b;--line:#2f3541;--acc:#7cc4ff;--ok:#2e7d4f}
+@media (prefers-color-scheme:light){:root{--bg:#f6f7f9;--fg:#1b1f27;--mut:#5b6472;--card:#fff;--line:#d9dde3;--acc:#0b63c5}}
+body{margin:0;background:var(--bg);color:var(--fg);font:18px system-ui,sans-serif}
+main{max-width:640px;margin:0 auto;padding:24px 16px 48px}h1{font-size:24px;margin:0 0 6px}p{color:var(--mut);line-height:1.45}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin:14px 0;display:flex;align-items:center;gap:16px}
+.card div{flex:1}.card b{font-size:20px}.card small{display:block;color:var(--mut);font-size:15px;margin-top:3px}
+.sw{position:relative;width:64px;height:36px;flex:none}.sw input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer;z-index:2}
+.sw span{position:absolute;inset:0;border-radius:18px;background:#8886;transition:.15s}.sw span::after{content:"";position:absolute;top:4px;left:4px;width:28px;height:28px;border-radius:50%;background:#fff;transition:.15s}
+.sw input:checked+span{background:var(--ok)}.sw input:checked+span::after{left:32px}.sw input:focus-visible+span{outline:3px solid var(--acc);outline-offset:3px}
+#msg{min-height:1.4em;color:var(--acc)}
+</style></head><body><main>
+<h1>Echo's greetings</h1>
+<p>When Echo recognises you at the house, he may send you a friendly hello, sometimes with a picture of flowers. Each person can turn their own off and back on here, or just tell Echo &ldquo;stop the greetings&rdquo; or &ldquo;turn the greetings back on&rdquo;.</p>
+<div class="card"><div><b>the loved one's greetings</b><small id="s-loved_one">&nbsp;</small></div><label class="sw"><input type="checkbox" id="loved_one" aria-label="the loved one's greetings"><span></span></label></div>
+<div class="card"><div><b>the owner's greetings</b><small id="s-owner">&nbsp;</small></div><label class="sw"><input type="checkbox" id="owner" aria-label="the owner's greetings"><span></span></label></div>
+<p id="msg" role="status"></p>
+</main><script>
+const $=id=>document.getElementById(id),say=t=>{$('msg').textContent=t};
+const show=s=>{for(const w of['loved_one','owner']){$(w).checked=!!s[w];$('s-'+w).textContent=s[w]?'On':'Off'}};
+async function load(){try{show(await (await fetch('/api/greetings')).json())}catch(e){say("Couldn't reach Echo.")}}
+for(const w of['loved_one','owner'])$(w).onchange=async()=>{const on=$(w).checked;try{const r=await fetch('/api/greetings',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({who:w,on})});if(!r.ok)throw 0;show(await r.json());say((w==='loved_one'?"the loved one's":"the owner's")+' greetings are '+(on?'on.':'off.'))}catch(e){$(w).checked=!on;say("That didn't save. Try again.")}};
+load();
+</script></body></html>

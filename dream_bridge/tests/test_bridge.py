@@ -85,7 +85,7 @@ async def _nosleep(_s):
 
 def bridge_with(tower: FakeTower, pairing_open=True) -> service.Bridge:
     b = service.Bridge(transport=httpx.MockTransport(tower.handler))
-    b.disc.towers[TOWER_ID] = {"device_id": TOWER_ID, "name": "TOWER", "ip": "192.168.1.50", "port": 47801,
+    b.disc.towers[TOWER_ID] = {"device_id": TOWER_ID, "name": "TOWER", "ip": "192.168.0.10", "port": 47801,
                                "proto": 1, "pairing_open": pairing_open, "paired_with": None, "seen": time.time()}
     return b
 
@@ -112,16 +112,16 @@ def test_seal_rejects_wrong_key_path_or_tampering():
 
 # ---- discovery ----
 def test_beacon_parsing():
-    lan = ipaddress.IPv4Network("192.168.1.0/24")
+    lan = ipaddress.IPv4Network("192.168.0.10/24")
     good = json.dumps({"svc": "echo-dream", "proto": 1, "role": "tower", "device_id": TOWER_ID, "name": "PC",
                        "port": 47801, "paired_with": None, "pairing_open": True}).encode()
-    t = discovery.parse_beacon(good, "192.168.1.50", "me", lan)
-    assert t and t["pairing_open"] and t["ip"] == "192.168.1.50"
+    t = discovery.parse_beacon(good, "192.168.0.10", "me", lan)
+    assert t and t["pairing_open"] and t["ip"] == "192.168.0.10"
     assert discovery.parse_beacon(good, "10.0.0.5", "me", lan) is None          # not our LAN
-    assert discovery.parse_beacon(good, "192.168.1.50", TOWER_ID, lan) is None  # our own beacon
-    assert discovery.parse_beacon(b"not json", "192.168.1.50", "me", lan) is None
-    assert discovery.parse_beacon(good.replace(b'"tower"', b'"mac"'), "192.168.1.50", "me", lan) is None
-    assert discovery.parse_beacon(b"x" * 3000, "192.168.1.50", "me", lan) is None
+    assert discovery.parse_beacon(good, "192.168.0.10", TOWER_ID, lan) is None  # our own beacon
+    assert discovery.parse_beacon(b"not json", "192.168.0.10", "me", lan) is None
+    assert discovery.parse_beacon(good.replace(b'"tower"', b'"mac"'), "192.168.0.10", "me", lan) is None
+    assert discovery.parse_beacon(b"x" * 3000, "192.168.0.10", "me", lan) is None
 
 
 def test_wake_packet():
@@ -195,9 +195,9 @@ async def test_receive_dream_result_replay_and_strangers(env):
 
 def test_control_api_is_local_only(env):
     b = bridge_with(FakeTower())
-    c = TestClient(service.control_app(b))
+    c = TestClient(service.control_app(b), headers={"x-bridge-token": store.control_token()})
     assert c.get("/status").status_code == 200
-    assert c.get("/status", headers={"host": "192.168.1.25:47803"}).status_code == 400
+    assert c.get("/status", headers={"host": "192.168.0.10:47803"}).status_code == 400
 
 
 # ---- dream package receipt (protocol 7b) ----

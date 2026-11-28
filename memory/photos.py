@@ -4,7 +4,7 @@ Flow: photos arrive (drop folder or Google Photos picker) → Echo describes eac
 the owner adds a caption ("Milo on the porch, 2019") and presses Approve → only then is it saved as a memory Echo uses.
 Rejected photos are never learned from. Approving keeps the original read-only.
 
-Layout under dataset_root (the data drive):
+Layout under dataset_root (Samsung SSD):
   staging/photos/<category>/...          dropped-in or picked files; never modified
   derived/photos/view-v1/<sha16>.jpg     upright 1024 px copy (shown on the page, given to the model)
   derived/photos/index-v1.json           categories + photos + review status
@@ -145,7 +145,7 @@ class PhotoLibrary:
 
     def _check_drive(self) -> None:
         if not self.root.is_dir():
-            raise PhotoError("Photo folder not found. Is the data drive plugged in?")
+            raise PhotoError("Photo folder not found. Is the Samsung SSD plugged in?")
 
     # ---- categories ----
     def add_category(self, label: str) -> dict:
@@ -290,8 +290,11 @@ class PhotoLibrary:
             p = idx["photos"].get(sha)
             if not p:
                 raise PhotoError("unknown photo")
+            needles = [x.strip()[:60] for x in (p.get("description"), p.get("caption")) if x and len(x.strip()) >= 12]
             if p["memory_id"] and self.store:
+                # 11-17 review: "remove completely" only HID the memory, leaving its text, history and facts. Forget, then erase for real.
                 self.store.forget(p["memory_id"], by="owner:photos", reason="the loved one is in this photo (she declined)")
+                self.store.erase(p["memory_id"], by="owner:photos", reason="the loved one is in this photo (she declined)")
             for rel in (p.get("preserved"), p.get("source")):
                 if rel and (f := self.root / rel).exists():
                     f.chmod(0o644)
@@ -300,8 +303,25 @@ class PhotoLibrary:
             idx["photos"][sha] = {"sha256": sha, "category": p["category"], "name": "removed", "source": None,
                                   "added": p["added"], "status": "removed_loved_one", "description": None, "caption": "",
                                   "memory_id": None}
+            if self.store and needles:
+                self._forget_traces(idx, needles)
             self.save(idx)
             return idx["photos"][sha]
+
+    def _forget_traces(self, idx: dict, needles: list[str]) -> None:
+        """Other photos' memories carry "Taken the same day: <this photo's description>", and the collection overview may name it as the oldest or newest.
+        Write those memories again without it, erase the old copies, refresh the overview and drop history lines that still hold the words (11-17 review)."""
+        for q in list(idx["photos"].values()):
+            if q.get("status") != "approved" or not q.get("memory_id"):
+                continue
+            old = self.store.get(q["memory_id"])
+            if old and any(n in old.content for n in needles):
+                old_id = q["memory_id"]
+                self._learn(q, idx["categories"].get(q["category"], q["category"]), idx)
+                if q["memory_id"] != old_id:
+                    self.store.erase(old_id, by="owner:photos", reason="held a removed photo's description")
+        self._overview(idx)
+        self.store.purge_text(needles)
 
     def memory_text(self, p: dict, label: str, same_day: list[str] | None = None) -> str:
         """Taken (camera) and shared (with Echo) are two different dates and are always named apart (CA 2.0 Phase 4:
@@ -312,7 +332,7 @@ class PhotoLibrary:
         if p.get("added"):
             parts.append(f"Shared with me on {nice_date(p['added'][:10] + ' 00:00')}.")
         if p["caption"]:
-            parts.append(f"The owner says: {p['caption'].rstrip('.')}.")
+            parts.append(f"the owner says: {p['caption'].rstrip('.')}.")
         if p["description"]:
             parts.append(f"What the photo shows: {p['description']}")
         if same_day:

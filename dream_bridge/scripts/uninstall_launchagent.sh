@@ -3,4 +3,4 @@
 LABEL=com.echopersona.dreambridge
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
 rm -f "$HOME/Library/LaunchAgents/$LABEL.plist"
-echo "Dream bridge stopped and removed from login. Data kept in ~/EchoPersona/data/dream-bridge and the dream folder."
+echo "Dream bridge stopped and removed from login. Data kept in ~/Echo/data/dream-bridge and the dream folder."

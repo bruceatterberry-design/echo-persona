@@ -159,7 +159,7 @@ class Store(context: Context) {
     }
 
     companion object {
-        const val CONSENT_TEXT = "I, the person named below, authorize these recordings of my voice, face and words to be " +
+        const val CONSENT_TEXT = "I, the owner, authorize these recordings of my voice, face and words to be " +
             "used to create Echo, my digital self, on my own computer. They are copied only over a USB cable to " +
             "my Mac and are not uploaded to any outside service without my separate permission."
 

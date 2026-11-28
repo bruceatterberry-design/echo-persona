@@ -79,7 +79,7 @@ class CameraFrames : Frames {
 /** SHOW ECHO (the owner): Echo sees what the camera sees while the owner talks to him. Back camera = what the owner is looking at,
  *  front camera = the owner. Pictures go only with what he says (or the Look button); the camera stops when he leaves. */
 @Composable
-fun ShowEchoScreen(talk: Talk, conn: Conn, face: ImageBitmap?, tapRing: () -> Unit, end: () -> Unit) {
+fun ShowEchoScreen(talk: Talk, conn: Conn, face: ImageBitmap?, tapRing: () -> Unit, iep: (() -> Unit)? = null, end: () -> Unit) {
     val ctx = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val frames = remember { CameraFrames() }
@@ -158,6 +158,9 @@ fun ShowEchoScreen(talk: Talk, conn: Conn, face: ImageBitmap?, tapRing: () -> Un
                 Pill("Look") { talk.look() }
             }
         }
+        // the loved one: scan a school page and let Echo file it (Mac side: echolink/filing.py)
+        if (iep != null) Text("I.E.P.", color = Color(0xFF201807), fontSize = 18.sp,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp).clip(RoundedCornerShape(26.dp)).background(Color(0xFFD8B25A)).clickable { iep() }.padding(horizontal = 24.dp, vertical = 14.dp))
     }
 }
 

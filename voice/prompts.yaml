@@ -1,5 +1,5 @@
 # Voice studio prompts. Varied on purpose: different sounds, lengths, moods and speeds.
-# style: how to read it. Prompts with read: false are open questions, answered in The owner's own words.
+# style: how to read it. Prompts with read: false are open questions, answered in the owner's own words.
 categories:
   conversational:
     style: Say it naturally, as if talking to a friend across the table.

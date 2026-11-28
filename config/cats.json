@@ -1,0 +1,69 @@
+{
+  "indoor": [
+    {
+      "name": "Milo",
+      "note": "gray tabby; lives inside with the owner and the loved one (the owner, 2026-11-18)"
+    },
+    {
+      "name": "Daisy",
+      "note": "lives inside with the owner and the loved one (the owner, 2026-11-18)"
+    }
+  ],
+  "cats": [
+    {
+      "name": "Tigger",
+      "look": "light colored, orange / ginger; often lies on the mat by the white closet door",
+      "keywords": [
+        "orange",
+        "ginger",
+        "light",
+        "cream",
+        "yellow",
+        "tan",
+        "blonde",
+        "buff"
+      ],
+      "note": "the owner confirmed on 2026-11-16: the light colored cat and the orange cat on the mat are both Tigger"
+    },
+    {
+      "name": "Pepper",
+      "look": "grey tabby with a white chest",
+      "keywords": [
+        "gray",
+        "grey",
+        "tabby",
+        "silver"
+      ],
+      "note": "Name spelled as the owner typed it on 2026-11-16 (Pepper)"
+    },
+    {
+      "name": "Shadow",
+      "look": "black and white tuxedo cat",
+      "keywords": [
+        "tuxedo",
+        "black and white",
+        "black-and-white",
+        "black & white",
+        "white and black",
+        "white chest"
+      ],
+      "note": "Name as the owner gave it on 2026-11-16"
+    },
+    {
+      "name": "Misty",
+      "look": "long-haired, skinny tortoiseshell",
+      "keywords": [
+        "tortoise",
+        "tortie",
+        "calico",
+        "brown",
+        "mottled",
+        "black and orange",
+        "orange and black"
+      ],
+      "note": "the owner wrote 'Tourtose' (tortoiseshell) on 2026-11-16 and confirmed"
+    }
+  ],
+  "unnamed": [],
+  "indoor_note": "Inside cats are never on the security camera. Echo reads this list (core/worldnote.py); the watch code ignores it."
+}

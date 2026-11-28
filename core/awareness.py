@@ -102,7 +102,7 @@ class Awareness:
         for r in refs:
             self.streak[r] = self.streak.get(r, 0) + 1
             if self.streak[r] >= FIXATION_CYCLES:
-                self.held[r], self.streak[r] = HOLD_OUT, 0
+                self.held[r], self.streak[r] = HOLD_OUT + 1, 0   # the counter drops at the START of each cycle, so +1 gives HOLD_OUT full cycles out (11-17 review: it was out for one)
                 why[r] = "fixation_guard_next"
         for r in list(self.streak):
             if r not in refs:

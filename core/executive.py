@@ -33,16 +33,14 @@ import re
 import time
 from dataclasses import dataclass, field
 
-from core import focus, people
+from core import focus
 
 # ---- memory retrieval: is this message a follow-up that points back at the topic? ----
 # Measured 11-03: "This is the owner, testing. It's freezing in here." was searched together with the previous question and
 # brought three bridge-photo memories into a reply about the cold. Weather/time "it" and a spoken self-introduction
 # don't point back at anything.
-def _intro() -> re.Pattern:
-    """"This is <name>, testing." / "It's me." at the start (names from this install's settings, core/people.py)."""
-    return re.compile(r"^\W*(?:(?:hi|hey|hello|okay|ok)[, ]+)?(?:this is|it'?s|it is) (?:" + people.alternation(("me",)) +
-                      r")\b[^.?!]*[.?!,]*\s*", re.I)
+_INTRO = re.compile(r"^\W*(?:(?:hi|hey|hello|okay|ok)[, ]+)?(?:this is|it'?s|it is) (?:owner|loved_one|me)\b[^.?!]*[.?!,]*\s*",
+                    re.I)
 _DUMMY_IT = re.compile(r"\bit(?:'s| is| was| has been| feels| gets?| getting)\s+(?:so |really |too |very |pretty |a bit |"
                        r"kind of |getting )?(?:freezing|cold|chilly|hot|warm|boiling|humid|raining|snowing|windy|sunny|"
                        r"cloudy|dark|bright|late|early|noon|midnight|morning|evening|night|time\b)|"
@@ -51,7 +49,7 @@ _DUMMY_IT = re.compile(r"\bit(?:'s| is| was| has been| feels| gets?| getting)\s+
 
 def referential(text: str) -> tuple[bool, str]:
     """(is a follow-up, rule name)."""
-    t = _intro().sub("", text or "", count=1)
+    t = _INTRO.sub("", text or "", count=1)
     if not t.strip():
         return False, "intro_only"
     rest = _DUMMY_IT.sub(" ", t)
@@ -66,7 +64,7 @@ def referential(text: str) -> tuple[bool, str]:
 SWITCHES = {"grounding": "ECHO_GROUNDING_NOTES", "name_check": "ECHO_METACOG_NOTES",
             "correction_check": "ECHO_METACOG_NOTES", "count_check": "ECHO_METACOG_NOTES",
             "social": "ECHO_SOCIAL_NOTES", "self_model": "ECHO_SELF_NOTES", "style": "ECHO_STYLE_NOTES",
-            "style_filter": "ECHO_STYLE_FILTER", "dialogue": "ECHO_EDIM_NOTES"}
+            "style_filter": "ECHO_STYLE_FILTER", "dialogue": "ECHO_EDIM_NOTES", "world": "ECHO_WORLD_NOTES", "lineage": "ECHO_LINEAGE_NOTES"}
 
 
 @dataclass

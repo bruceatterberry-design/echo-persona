@@ -12,8 +12,10 @@ Nothing is ever lost (Phase 0 of docs/MEMORY_ARCHITECTURE.md, the owner 2026-10-
 from __future__ import annotations
 
 import json
+import os
 import re
 import sqlite3
+import threading
 import time
 from pathlib import Path
 from typing import Literal
@@ -151,7 +153,8 @@ CREATE TABLE IF NOT EXISTS facts (
   span TEXT,                     -- the exact words that support it
   memory_id INTEGER,
   created REAL NOT NULL,
-  retired REAL                   -- set when its memory was edited and read again (kept, never deleted)
+  retired REAL,                  -- set when its memory was edited and read again (kept, never deleted)
+  precision REAL NOT NULL DEFAULT 0.5   -- Orion Stage 2: how far this fact is trusted, 0.1-0.9 (a replaced fact loses, its replacement starts at 0.5)
 );
 CREATE INDEX IF NOT EXISTS facts_subject ON facts(subject_id, predicate);
 CREATE INDEX IF NOT EXISTS facts_object ON facts(object_id);
@@ -227,6 +230,28 @@ def similarity(a: str, b: str) -> float:
 
 
 DUPLICATE_AT = 0.85
+# 11-17 review: a long statement with ONE changed date, number or negation scored >= 0.85 and was swallowed as a "repeat", which silently dropped the correction.
+# Statements that differ in a number, date, month, weekday or in having a negation are different claims, however many other words they share.
+_ANCHOR = re.compile(r"\d+(?:[.,]\d+)?|\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|"
+                     r"monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b", re.I)
+_NEGATION = re.compile(r"\b(?:not|never|no|none|nobody|nothing|neither|nor|cannot|without)\b|n['’]t\b", re.I)
+
+
+def _join_spans(a: str | None, b: str | None) -> str | None:
+    """'turns:17-32' + 'turns:33-40' -> 'turns:17-40' (kept within the column's 60 characters)."""
+    ra, rb = re.fullmatch(r"turns:(\d+)-(\d+)", a or ""), re.fullmatch(r"turns:(\d+)-(\d+)", b or "")
+    if ra and rb:
+        return f"turns:{min(int(ra[1]), int(rb[1]))}-{max(int(ra[2]), int(rb[2]))}"
+    return a or b
+
+
+def same_claim(a: str, b: str) -> bool:
+    """False when two near-identical statements disagree on a number, date, month, weekday or on whether something is negated."""
+    return ({x.lower() for x in _ANCHOR.findall(a)} == {x.lower() for x in _ANCHOR.findall(b)}
+            and bool(_NEGATION.search(a)) == bool(_NEGATION.search(b)))
+
+
+CLEAR = object()    # pass as a field value to update() to empty an optional field (None still means "not given")
 # Words that say little about what a memory is *about*. Negations (not/never/no) are kept on purpose.
 STOP = set("a an the and or but of to in on at for with is was were are be been am i my me we our it its that this "
            "there their they he she his her you your as by from so".split())
@@ -242,16 +267,69 @@ RELATED_AT = 0.3      # about the same thing → worth checking for a contradict
 FLAG_WITHOUT_JUDGE = 0.5   # if no language model can judge, flag only closely related pairs
 
 
+class LockedDB:
+    """One SQLite connection shared by many threads, with a lock around every transaction (11-17 review, item 9). `with store.db:` now holds the lock from the first
+    statement to the commit or rollback, so one thread can no longer commit or roll back another thread's half-finished work; single statements are locked too.
+    Everything else (row_factory, backup, close, cursor...) passes straight through to the real connection."""
+
+    def __init__(self, conn):
+        object.__setattr__(self, "_c", conn)
+        object.__setattr__(self, "_lock", threading.RLock())
+
+    def __enter__(self):
+        self._lock.acquire()
+        try:
+            self._c.__enter__()
+        except BaseException:
+            self._lock.release()
+            raise
+        return self
+
+    def __exit__(self, *exc):
+        try:
+            return self._c.__exit__(*exc)
+        finally:
+            self._lock.release()
+
+    def execute(self, *a, **k):
+        with self._lock:
+            return self._c.execute(*a, **k)
+
+    def executemany(self, *a, **k):
+        with self._lock:
+            return self._c.executemany(*a, **k)
+
+    def executescript(self, *a, **k):
+        with self._lock:
+            return self._c.executescript(*a, **k)
+
+    def commit(self):
+        with self._lock:
+            return self._c.commit()
+
+    def rollback(self):
+        with self._lock:
+            return self._c.rollback()
+
+    def __getattr__(self, name):
+        return getattr(self._c, name)
+
+    def __setattr__(self, name, value):
+        setattr(self._c, name, value)
+
+
 class MemoryStore:
     def __init__(self, path: str | Path):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(self.path, check_same_thread=False)
+        self.db = LockedDB(sqlite3.connect(self.path, check_same_thread=False))
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.executescript(SCHEMA)
         from memory import dreamlinks
         self.db.executescript(dreamlinks.SCHEMA)   # dream links between existing memories (Echo Dream Engine)
+        from memory import insights
+        self.db.executescript(insights.SCHEMA)     # dream insights: understanding, never memories or facts (Phase 6)
         self._migrate()
 
     def _migrate(self) -> None:
@@ -268,6 +346,12 @@ class MemoryStore:
                     self.db.execute(f"ALTER TABLE memories ADD COLUMN {c} {t}")
                 for c, t in missing_t.items():
                     self.db.execute(f"ALTER TABLE turns ADD COLUMN {c} {t}")
+        have_f = {r[1] for r in self.db.execute("PRAGMA table_info(facts)")}
+        if have_f and "precision" not in have_f:   # additive column (default 0.5): keep a copy first when there is real data
+            if self.db.execute("SELECT COUNT(*) FROM memories").fetchone()[0]:
+                self.backup(self.path.with_name(f"{self.path.stem}-before-fact-precision-{time.strftime('%Y%m%d-%H%M%S')}.sqlite"))
+            with self.db:
+                self.db.execute("ALTER TABLE facts ADD COLUMN precision REAL NOT NULL DEFAULT 0.5")
         if self.get_meta("schema_version") != SCHEMA_VERSION:
             self.set_meta("schema_version", SCHEMA_VERSION)
 
@@ -295,9 +379,11 @@ class MemoryStore:
         """Save a memory unless it's a near-repeat of one already kept. Returns (memory, was_duplicate).
         A repeat never creates a second copy; if the new one is confirmed and the old one only inferred,
         the old one is upgraded (and missing life details are filled in). Nothing is ever downgraded."""
-        dup = self.find_duplicate(m.content)
+        dup = self.find_duplicate(m.content, kind=m.kind, told_by=m.told_by)
         if dup:
             upd = {f: getattr(m, f) for f in LIFE_FIELDS if getattr(dup, f) is None and getattr(m, f) is not None}
+            if m.kind == "summary" and m.span and m.span != dup.span:      # the repeat covers other turns: keep the link to ALL of them (the cursor moves on either way)
+                upd["span"] = _join_spans(dup.span, m.span)
             if m.status == "confirmed" and dup.status == "inferred":
                 upd |= {"status": "confirmed", "confidence": max(m.confidence, dup.confidence), "source": m.source}
             return (self.update(dup.id, _action="merge", _by=m.source, **upd) if upd else dup), True
@@ -311,9 +397,17 @@ class MemoryStore:
             self._log(new.id, "create", None, new, m.source)
         return new, False
 
-    def find_duplicate(self, content: str) -> Memory | None:
+    def find_duplicate(self, content: str, kind: str | None = None, told_by: str | None = None) -> Memory | None:
+        """The memory this text repeats, if any. Needs the same kind (learned material never merges with personal memories), a compatible teller, and no
+        difference in numbers, dates or negation (11-17 review)."""
         best, score = None, 0.0
         for c in self.search(content, limit=20):
+            if kind and c.kind != kind:
+                continue
+            if told_by and c.told_by and c.told_by != told_by:
+                continue
+            if not same_claim(content, c.content):
+                continue
             s = similarity(content, c.content)
             if s > score:
                 best, score = c, s
@@ -346,21 +440,35 @@ class MemoryStore:
         cur = self.get(mid)
         if not cur:
             return None
-        new = cur.model_copy(update={k: v for k, v in fields.items() if v is not None and k != "hidden"})
+        changes = {k: (None if v is CLEAR else v) for k, v in fields.items() if k != "hidden" and (v is CLEAR or v is not None)}
+        new = cur.model_copy(update=changes)
         Memory.model_validate(new.model_dump())  # re-validate
         with self.db:
             self.db.execute(
-                "UPDATE memories SET kind=?,content=?,status=?,confidence=?,source=?,updated=?,"
+                "UPDATE memories SET kind=?,content=?,status=?,confidence=?,source=?,span=?,updated=?,"
                 + ",".join(f"{f}=?" for f in LIFE_FIELDS) + " WHERE id=?",
-                (new.kind, new.content.strip(), new.status, new.confidence, new.source, time.time(),
+                (new.kind, new.content.strip(), new.status, new.confidence, new.source, new.span, time.time(),
                  *(getattr(new, f) for f in LIFE_FIELDS), mid))
+            if new.content.strip() != cur.content.strip():
+                # 11-17 review: the facts read from the OLD wording stayed live until the memory was read again. Retire them now (kept, marked, never deleted) and mark it for re-reading.
+                self.db.execute("UPDATE facts SET retired=?, precision=MAX(0.1, precision-0.05) WHERE memory_id=? AND retired IS NULL", (time.time(), mid))   # same penalty as the re-read gives
+                self.db.execute("DELETE FROM extracted WHERE memory_id=?", (mid,))
             self._log(mid, _action, cur, new, _by)
+        if new.content.strip() != cur.content.strip():
+            self._stop_replaying_prompt_copies()
         return self.get(mid)
 
     def correct(self, mid: int, content: str, by: str = "owner:correction") -> Memory | None:
         """the owner corrected this memory: it becomes confirmed at full confidence. The old wording stays in history."""
         return self.update(mid, _action="correct", _by=by, content=content, status="confirmed", confidence=1.0,
                            source="owner:correction")
+
+    def _stop_replaying_prompt_copies(self) -> None:
+        """A forgotten, erased or corrected memory may be quoted in the memory notes stored with earlier user turns, which are replayed to the model as sent.
+        From now on every turn in view is replayed as plainly said (11-17 review). The conversation record itself is not touched."""
+        r = self.db.execute("SELECT max(id) FROM turns").fetchone()
+        if r and r[0]:
+            self.set_meta("window_plain_until", str(r[0]))
 
     def forget(self, mid: int, by: str = "owner:panel", reason: str = "") -> bool:
         """Hide a memory: Echo stops using it, but it is kept and can be restored (the owner, 2026-10-31: hide, not delete).
@@ -372,7 +480,17 @@ class MemoryStore:
             self.db.execute("UPDATE memories SET hidden=? WHERE id=? AND hidden IS NULL", (time.time(), mid))
             self.db.execute("UPDATE conflicts SET status='resolved' WHERE (a=? OR b=?) AND status='open'", (mid, mid))
             self._log(mid, "hide", cur, None, by, reason)
+        self._stop_replaying_prompt_copies()
         return True
+
+    def purge_text(self, needles: list[str]) -> int:
+        """Delete edit-history lines that still contain any of these words (for a complete removal: the history is otherwise never deleted). Returns how many."""
+        n = 0
+        with self.db:
+            for w in needles:
+                like = "%" + w.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+                n += self.db.execute("DELETE FROM versions WHERE item_type='memory' AND action != 'erase' AND (before LIKE ? ESCAPE '\\' OR after LIKE ? ESCAPE '\\')", (like, like)).rowcount
+        return n
 
     def hidden(self) -> list[Memory]:
         """Forgotten (hidden) memories, most recently hidden first."""
@@ -388,6 +506,37 @@ class MemoryStore:
             self.db.execute("UPDATE memories SET hidden=NULL WHERE id=?", (mid,))
             self._log(mid, "restore", None, m, by)
         return self.get(mid)
+
+    def erase(self, mid: int, by: str = "owner:panel", reason: str = "") -> dict | None:
+        """Really delete a memory (the owner 11-17: forgetting only hides; this is the second step). Only a memory that is already hidden can be erased,
+        so nothing is lost by a slip. Removes the memory and every copy of its text in this database: the memory row (and its search index),
+        its meaning vector, the facts read from it, its edit history, usage counts, ranking score, contradiction flags, links and relations.
+        Leaves one tombstone line with no text. NOT touched (said plainly in the result): day summaries/episodes that may mention it, nightly backup
+        files, and any saved conversation text or training example. Returns what was removed, or None if there is no such hidden memory."""
+        m = self._row(mid)
+        if not m or m.hidden is None:
+            return None
+        counts = {}
+        with self.db:
+            for label, sql in (
+                ("vector", "DELETE FROM vectors WHERE memory_id=?"),
+                ("facts", "DELETE FROM facts WHERE memory_id=?"),
+                ("extracted", "DELETE FROM extracted WHERE memory_id=?"),
+                ("history", "DELETE FROM versions WHERE item_type='memory' AND item_id=?"),
+                ("usage", "DELETE FROM usage WHERE item_type='memory' AND item_id=?"),
+                ("priority", "DELETE FROM priority WHERE item_type='memory' AND item_id=?"),
+                ("conflicts", "DELETE FROM conflicts WHERE a=? OR b=?"),
+                ("relations", "DELETE FROM relations WHERE (a_type='memory' AND a_id=?) OR (b_type='memory' AND b_id=?)"),
+                ("links", "DELETE FROM dream_links WHERE a_id=? OR b_id=?"),
+                ("memory", "DELETE FROM memories WHERE id=?"),
+            ):
+                n_args = sql.count("?")
+                counts[label] = self.db.execute(sql, (mid,) * n_args).rowcount
+            self.db.execute("INSERT INTO versions(item_type,item_id,action,before,after,by,at,reason) VALUES ('memory',?,'erase',NULL,NULL,?,?,?)",
+                            (mid, by, time.time(), reason))
+        self._stop_replaying_prompt_copies()
+        return {"erased": mid, "removed": counts,
+                "not_touched": ["day summaries that may mention it", "nightly backup files", "saved conversations and training examples"]}
 
     # ---- suggested memories (memory/candidates.py) → the owner approves → real memories ----
     CAND_FIELDS = ("content", "period", "when_text", "year", "people", "place", "quote", "source", "question")
@@ -546,9 +695,36 @@ class MemoryStore:
     # ---- conversation turns ----
     def add_turn(self, role: str, content: str, speaker: str | None = None, sent: str | None = None) -> None:
         """`sent`: the message exactly as the model saw it (with memory notes), if different from what was said."""
+        ts = time.time()
         with self.db:
-            self.db.execute("INSERT INTO turns(role,content,ts,speaker,sent) VALUES (?,?,?,?,?)",
-                            (role, content, time.time(), speaker, sent if sent != content else None))
+            cur = self.db.execute("INSERT INTO turns(role,content,ts,speaker,sent) VALUES (?,?,?,?,?)",
+                                  (role, content, ts, speaker, sent if sent != content else None))
+        self._journal_turn(cur.lastrowid, role, content, ts, speaker)
+
+    def _journal_turn(self, tid: int, role: str, content: str, ts: float, speaker: str | None) -> None:
+        """Append this turn to a small per-day file beside the database (owner-only). Day archives are written once the day is over, so without this the turns of
+        TODAY are in no recoverable copy but the live database (11-17 review). Best effort: it never breaks a conversation."""
+        try:
+            d = Path(self.path).parent / "turn-journal"
+            d.mkdir(exist_ok=True)
+            os.chmod(d, 0o700)
+            f = d / (time.strftime("%Y-%m-%d", time.localtime(ts)) + ".jsonl")
+            new = not f.exists()
+            with open(f, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps({"id": tid, "role": role, "content": content, "ts": ts, "speaker": speaker}, ensure_ascii=False) + "\n")
+            if new:
+                os.chmod(f, 0o600)
+        except OSError:
+            pass
+
+    def drop_unanswered(self) -> bool:
+        """The Stop button: if the newest turn is a question that never got an answer, forget it (so it is not carried into the next prompt)."""
+        r = self.db.execute("SELECT id, role FROM turns ORDER BY id DESC LIMIT 1").fetchone()
+        if not r or r["role"] != "user":
+            return False
+        with self.db:
+            self.db.execute("DELETE FROM turns WHERE id = ?", (r["id"],))
+        return True
 
     def _view_from(self) -> int:
         """Turns up to this id were cleared from Echo's view (still kept in the archive)."""
@@ -559,8 +735,8 @@ class MemoryStore:
                                (self._view_from(), n)).fetchall()
         return [{"role": r["role"], "content": r["content"]} for r in reversed(rows)]
 
-    def turns_window(self, keep: int = 8, most: int = 24, as_sent: bool = False, gap_s: float = 1800,
-                     now: float | None = None) -> list[dict]:
+    def turns_window(self, keep: int | None = None, most: int | None = None, as_sent: bool = False, gap_s: float = 1800,
+                     now: float | None = None, person: str | None = None, separate: bool = False) -> list[dict]:
         """Recent conversation for the model. The window grows until it holds `most` turns, or until someone comes back
         after `gap_s` of quiet (a new conversation), then starts again from the last `keep` turns. Between those resets
         every prompt begins exactly like the one before, so the model only reads what's new. Where the window starts is
@@ -568,18 +744,36 @@ class MemoryStore:
         With as_sent, user turns are given as the model saw them (with the memory notes that came with them): models
         that can only resume from saved checkpoints (qwen3.5) otherwise re-read the whole conversation every turn.
         The turns carried over at a reset go without notes (everything is read again then anyway)."""
+        keep = keep if keep is not None else getattr(self, "win_keep", 8)       # Phase 1: set from config/evolution.json (window_keep / window_most)
+        most = most if most is not None else getattr(self, "win_most", 24)
         start = max(int(self.get_meta("window_from", "0")), self._view_from() + 1)
         plain = int(self.get_meta("window_plain_until", "0"))
-        rows = self.db.execute("SELECT id, role, content, sent, ts FROM turns WHERE id >= ? ORDER BY id", (start,)).fetchall()
+        rows = self.db.execute("SELECT id, role, content, sent, ts, speaker FROM turns WHERE id >= ? ORDER BY id", (start,)).fetchall()
         quiet = rows and (now or time.time()) - rows[-1]["ts"] > gap_s
         if len(rows) >= most or (quiet and len(rows) > keep):
             rows = rows[-keep:]
             plain = rows[-1]["id"]
             self.set_meta("window_from", str(rows[0]["id"]))
             self.set_meta("window_plain_until", str(plain))
+        if separate:                                    # per-person privacy, applied after the window is chosen so its resets don't move
+            from core.privacy import person_visible
+            ok = person_visible([{"role": r["role"], "speaker": r["speaker"]} for r in rows], person)
+            rows = [r for r, k in zip(rows, ok) if k]
         if not as_sent:
             return [{"role": r["role"], "content": r["content"]} for r in rows]
         return [{"role": r["role"], "content": r["content"] if r["id"] <= plain else (r["sent"] or r["content"])} for r in rows]
+
+    def shrink_window(self, keep: int = 4) -> int:
+        """Start the conversation window again from the last `keep` turns (the same reset a long gap does). Used when the whole prompt would not fit
+        Echo's small context window: the older turns are already in the conversation notes. Returns how many turns remain in view."""
+        start = max(int(self.get_meta("window_from", "0")), self._view_from() + 1)
+        rows = self.db.execute("SELECT id FROM turns WHERE id >= ? ORDER BY id", (start,)).fetchall()
+        if len(rows) <= keep:
+            return len(rows)
+        rows = rows[-keep:]
+        self.set_meta("window_from", str(rows[0]["id"]))
+        self.set_meta("window_plain_until", str(rows[-1]["id"]))
+        return len(rows)
 
     # ---- long-term conversation memory ----
     def get_meta(self, key: str, default: str = "") -> str:
@@ -667,7 +861,7 @@ class MemoryStore:
             raise sqlite3.DatabaseError(f"restored database failed its integrity check: {ok}")
 
 
-# "remember that ..." / "remember: ..." typed by The owner → an explicit, confirmed memory.
+# "remember that ..." / "remember: ..." typed by the owner → an explicit, confirmed memory.
 REMEMBER_RE = re.compile(r"^\s*(?:echo[, ]+)?(?:please\s+)?remember(?:\s+that|:)\s+(.+)$", re.I | re.S)
 
 
@@ -685,10 +879,10 @@ PERIOD_WORDS = {"childhood": "childhood", "teen": "teenage years", "young_adult"
 
 
 def life_details(m: Memory) -> str:
-    """ " (childhood, summer 1974, with Mom, at the lake, told by loved one)" — only the parts that are known."""
+    """ " (childhood, summer 1974, with Mom, at the lake, told by the loved one)" — only the parts that are known."""
     bits = [PERIOD_WORDS.get(m.period or "", ""), m.when_text or (str(m.year) if m.year else ""),
             f"with {m.people}" if m.people else "", f"at {m.place}" if m.place else "",
-            f"told by {m.told_by.replace('_', ' ')}" if m.told_by and m.told_by.lower() != "owner" else ""]
+            f"told by {m.told_by.title()}" if m.told_by and m.told_by.lower() != "owner" else ""]
     bits = [b for b in bits if b]
     return f" ({', '.join(bits)})" if bits else ""
 

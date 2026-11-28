@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import hmac
 import json
 import logging
 import os
@@ -222,23 +223,31 @@ class Bridge:
     async def read_and_report(self) -> None:
         """Run the dream reader, then tell the tower which proposals passed (section 7b 'results')."""
         await asyncio.sleep(0.2)   # let the receipt reply leave first
-        try:
-            new = await asyncio.to_thread(reader.process_inbox)
-        except Exception as e:
-            log.exception("dream reader failed: %s", e)
-            return
-        p = store.STATE_DIR / "unsent_results.json"
-        queue = (json.loads(p.read_text()) if p.exists() else []) + new
-        left = []
-        for r in queue:
+        # 11-17 review: two dreams arriving together started two readers that raced over the same inbox files and over unsent_results.json (read, change, write).
+        # One at a time: a second call waits, then finds the inbox already empty.
+        async with self._reader_lock():
             try:
-                await self.send(envelope.make("ack", {"accepted": True, "reason": "checked", "dream_id": r["dream_id"],
-                                                      "results": r["results"]}, in_reply_to=r["message_id"], status="done"))
-            except Exception:
-                left.append(r)
-        store._write_private(p, left) if left or p.exists() else None
-        if new:
-            log.info("read %d dream(s); results sent=%d, waiting=%d", len(new), len(queue) - len(left), len(left))
+                new = await asyncio.to_thread(reader.process_inbox)
+            except Exception as e:
+                log.exception("dream reader failed: %s", e)
+                return
+            p = store.STATE_DIR / "unsent_results.json"
+            queue = (json.loads(p.read_text()) if p.exists() else []) + new
+            left = []
+            for r in queue:
+                try:
+                    await self.send(envelope.make("ack", {"accepted": True, "reason": "checked", "dream_id": r["dream_id"],
+                                                          "results": r["results"]}, in_reply_to=r["message_id"], status="done"))
+                except Exception:
+                    left.append(r)
+            store._write_private(p, left) if left or p.exists() else None
+            if new:
+                log.info("read %d dream(s); results sent=%d, waiting=%d", len(new), len(queue) - len(left), len(left))
+
+    def _reader_lock(self) -> asyncio.Lock:
+        if getattr(self, "_rl", None) is None:
+            self._rl = asyncio.Lock()
+        return self._rl
 
     async def conversation_loop(self) -> None:
         """Echo pings on every turn; tell the tower to pause, and to resume after 3 quiet minutes."""
@@ -471,10 +480,21 @@ def lan_app(b: Bridge) -> FastAPI:
 
     @app.post("/v1/msg")
     async def msg(request: Request):
-        if int(request.headers.get("content-length") or 0) > MAX_BODY:
+        try:
+            declared = int(request.headers.get("content-length") or 0)
+        except ValueError:
+            return JSONResponse({}, 400)
+        if declared > MAX_BODY:
             return JSONResponse({}, 413)
         try:
-            body = await request.json()
+            # 11-17 review: the declared length was the only limit, and a missing or false one let the whole body be read. Count the bytes as they arrive.
+            total, chunks = 0, []
+            async for chunk in request.stream():
+                total += len(chunk)
+                if total > MAX_BODY:
+                    return JSONResponse({}, 413)
+                chunks.append(chunk)
+            body = json.loads(b"".join(chunks))
             if not isinstance(body, dict):
                 raise crypto.Rejected("body")
             return await b.receive(body)
@@ -488,9 +508,25 @@ def lan_app(b: Bridge) -> FastAPI:
     return app
 
 
+# Control calls that read or change what Echo shares or learns. They need the control token (store.control_token()).
+TOKEN_PREFIXES = ("/pair/", "/unpair", "/export/", "/dreams", "/links/")
+
+
 def control_app(b: Bridge) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"])
+
+    @app.middleware("http")
+    async def guard(request: Request, call_next):
+        """11-17 review: only the Host header was checked, so ANY web page open in a browser could POST to this service (a simple cross-site request needs no
+        permission), exporting memories, approving proposals or unpairing the tower. Browsers always add Origin / Sec-Fetch-Site: those requests are refused outright.
+        Programs on this Mac (Echo, the command line) send neither. The dangerous calls also need the control token, so another local program cannot use them."""
+        h = request.headers
+        if h.get("origin") or h.get("sec-fetch-site", "").lower() in ("cross-site", "same-site"):
+            return JSONResponse({"detail": "browser requests are not allowed"}, 403)
+        if request.url.path.startswith(TOKEN_PREFIXES) and not hmac.compare_digest(h.get("x-bridge-token", "").encode(), store.control_token().encode()):
+            return JSONResponse({"detail": "the control token is required"}, 401)
+        return await call_next(request)
 
     @app.get("/status")
     def status():

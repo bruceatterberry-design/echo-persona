@@ -11,7 +11,7 @@ import re
 
 PHOTO_WORD = r"(?:pictures?|photos?|photographs?|pics?|snapshots?|gallery)"
 _P = PHOTO_WORD[3:-1]
-_VERB = r"(?:show\s+(?:me|us|her|him)|(?:can|could|may)\s+(?:i|we)\s+(?:see|look\s+at|have\s+a\s+look\s+at)|" \
+_VERB = r"(?:show\s+(?:me|us|her|him|loved_one|owner)|(?:can|could|may)\s+(?:i|we)\s+(?:see|look\s+at|have\s+a\s+look\s+at)|" \
         r"let\s+(?:me|us)\s+(?:see|look\s+at)|(?:want|like|love)\s+to\s+(?:see|look\s+at)|show|open|pull\s+up|" \
         r"bring\s+up|put\s+up|display)"
 _SHOW = [
@@ -33,13 +33,13 @@ there those these back sure yeah real quick big screen kind little have get give
 
 
 # the owner showing ME something ("I'll show you a before and after picture"): not a request for one of my photos
-_BRUCE_SHOWS = re.compile(r"\b(?:i'?ll|i will|i'?m (?:going to|gonna)|let me|i want to|i can|i'?d like to|i'?ll be able to)"
+_OWNER_SHOWS = re.compile(r"\b(?:i'?ll|i will|i'?m (?:going to|gonna)|let me|i want to|i can|i'?d like to|i'?ll be able to)"
                           r"\s+(?:\w+\s+){0,2}show\s+you\b", re.I)
 
 
 def asks_to_show(text: str) -> bool:
     t = (text or "").replace("’", "'")
-    return not asks_to_close(t) and not _BRUCE_SHOWS.search(t) and any(r.search(t) for r in _SHOW)
+    return not asks_to_close(t) and not _OWNER_SHOWS.search(t) and any(r.search(t) for r in _SHOW)
 
 
 def asks_to_close(text: str, showing: bool = False) -> bool:
@@ -92,7 +92,7 @@ def pick(text: str, store, last: str | None, tie_ok: bool = False) -> str | None
 
 # ---- the owner, 2026-11-05: "When he mentions pictures he has no context for I'd like him to open the picture for me to see,
 # with a button to close it, or close it automatically when our conversation moves on to an unrelated topic." ----
-# Before: Echo asked "I have a photo from October 2026 of a man in a green jacket… is that you?" with nothing on screen,
+# Before: Echo asked "I have a photo from October 2026 of a man wearing glasses… is that you?" with nothing on screen,
 # the owner couldn't tell what was happening that day, and Echo filled the gap with an earlier photo (Daisy on the couch).
 PHOTO_TALK = re.compile(r"\b(?:" + _P + r")\b", re.I)
 _LOOSE = set("""was were what that's thats day know don't dont really think about been there here when where who how why
@@ -113,7 +113,7 @@ def _shared(text: str, desc: str) -> int:
 
 def reply_shows(reply: str, desc: str, asked: bool) -> bool:
     """My reply is about this photo, so it goes on screen: I asked about it, or I talk about a photo and use ≥ 2 of its
-    words ("…from October 2026 of a man in a green jacket")."""
+    words ("…from October 2026 of a man wearing glasses and a dark blue shirt")."""
     if not desc:
         return False
     return asked or (bool(PHOTO_TALK.search(reply or "")) and _shared(reply, desc) >= 2)

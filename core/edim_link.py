@@ -24,6 +24,7 @@ from pathlib import Path
 
 from core import dialogue as dlg
 from core.awareness import Awareness
+from core.feeling import Feeling, Ledger
 
 log = logging.getLogger("echo.edim")
 MODES = ("off", "shadow", "on")
@@ -37,7 +38,7 @@ def mode(env: str, settings: Path | None = None) -> str:
     m = os.environ.get(env)
     if not m:
         try:
-            key = {"ECHO_EDIM": "edim", "ECHO_AWARENESS": "awareness"}[env]
+            key = {"ECHO_EDIM": "edim", "ECHO_AWARENESS": "awareness", "ECHO_FEELING": "feeling"}[env]
             m = json.loads((settings or SETTINGS).read_text()).get(key)
         except Exception:  # noqa: BLE001  missing or unreadable file = off
             m = None
@@ -46,12 +47,14 @@ def mode(env: str, settings: Path | None = None) -> str:
 
 
 class EdimLink:
-    def __init__(self, cstate, edim: str | None = None, awareness: str | None = None):
+    def __init__(self, cstate, edim: str | None = None, awareness: str | None = None, feeling: str | None = None):
         self.cstate = cstate
         self.edim_mode = edim or mode("ECHO_EDIM")
         self.aw_mode = awareness or mode("ECHO_AWARENESS")
+        self.fe_mode = feeling or mode("ECHO_FEELING")   # Orion Stage 1: off | shadow | on (records and shows; changes no reply)
         self.d: dlg.Dialogue | None = None
         self.aw: Awareness | None = None
+        self.fe: Feeling | None = None
         self.last: dict = {}
         self.errors = 0
         self.ms: list[float] = []
@@ -64,6 +67,12 @@ class EdimLink:
                 self._fail("load", e)
         if self.aw_mode != "off":
             self.aw = Awareness()
+        if self.fe_mode != "off" and self.d is not None:   # it learns from EDIM's intents, so it needs EDIM
+            try:
+                self.fe = Feeling(cstate.data.get("feeling"), Ledger(cstate.data.get("precision")))
+            except Exception as e:  # noqa: BLE001
+                self._fail("feeling_load", e)
+                self.fe = Feeling()
 
     def _fail(self, where: str, e: Exception) -> None:
         self.errors += 1
@@ -71,7 +80,7 @@ class EdimLink:
 
     @property
     def active(self) -> bool:
-        return self.d is not None or self.aw is not None
+        return self.d is not None or self.aw is not None or self.fe is not None
 
     # ---- a person's message (every route), before anything answers it ----
     def user(self, text: str, speaker: str | None, how: str = "voice") -> None:
@@ -84,6 +93,12 @@ class EdimLink:
                 conf = {"voice": 0.9, "told": 1.0, "sticky": 0.6, "typed": 0.7}.get(how, 0.5)
                 up = self.d.observe_user(text, speaker if speaker and speaker != "unknown" else None, conf, how=how)
                 self.last = {"up": up}
+                if self.fe is not None:
+                    try:   # its own wrapper: a failure here must not touch EDIM's result
+                        self.last["feeling"] = self.fe.observe(up.turn, up.intents, getattr(up, "thread", None),
+                                                               superseded=bool(getattr(up, "superseded", None)))
+                    except Exception as e:  # noqa: BLE001
+                        self._fail("feeling", e)
             if self.aw is not None:
                 if self.d is not None:
                     self.aw.post_many(self.d.bids())
@@ -105,17 +120,18 @@ class EdimLink:
             return None
         return up.plan.get("note")
 
-    def curiosity_ok(self) -> tuple[bool, str]:
+    def curiosity_ok(self, follow_up: bool = False) -> tuple[bool, str]:
         """May Echo add his own curiosity question to this reply? EDIM off (or failing) = yes, as before."""
         up = self.last.get("up")
         if self.d is None or up is None or self.edim_mode != "on":
             return True, "edim_not_on"
         try:
-            ok, why = self.d.may_ask_own(up)
+            ok, why = self.d.may_ask_own(up, follow_up=follow_up)
         except Exception as e:  # noqa: BLE001
             self._fail("curiosity", e)
             return True, "edim_error"
-        self.last["curiosity"] = "ok" if ok else f"held:{why}"
+        if not follow_up:
+            self.last["curiosity"] = "ok" if ok else f"held:{why}"
         return ok, why
 
     def reply(self, text: str) -> None:
@@ -138,11 +154,42 @@ class EdimLink:
                 out["curiosity"] = self.last["curiosity"]
             if (f := self.last.get("focus")) is not None:
                 out["focus"], out["faded"], out["cycle_ms"] = f.focus, f.faded, f.ms
+            if (fr := self.last.get("feeling")) is not None:
+                out["feeling"] = fr.as_dict() | {"precision": self.fe.ledger.brief(), "scored": list(self.fe.scored)}
             if self.d is not None:
                 dlg.save(self.cstate, self.d)
+            if self.fe is not None:
+                self.cstate.set("feeling", self.fe.to_dict())
+                self.cstate.set("precision", self.fe.ledger.snapshot())
         except Exception as e:  # noqa: BLE001
             self._fail("record", e)
         return out
+
+    def note_reply(self, memory_ids, label: str | None, hints) -> None:
+        """What this reply leaned on (memories used, grounding label, which deterministic checks fired): scored by the next message."""
+        if self.fe is None:
+            return
+        try:
+            self.fe.note_reply(list(memory_ids or []), label, list(hints or []))
+        except Exception as e:  # noqa: BLE001
+            self._fail("feeling_reply", e)
+
+    @property
+    def precision_on(self) -> bool:
+        """Precision may change what a reply leans on only in mode 'on' (shadow just records it)."""
+        return self.fe is not None and self.fe_mode == "on"
+
+    def grounding_gap(self, gap: float | None) -> None:
+        """The raw retrieval gap for this reply (memory/grounding.py), kept next to the prediction error."""
+        if self.fe is None:
+            return
+        try:
+            self.fe.set_retrieval_gap(gap)
+        except Exception as e:  # noqa: BLE001
+            self._fail("feeling_gap", e)
+
+    def feeling_report(self) -> dict:
+        return {"feeling": self.fe_mode, "errors": self.errors, **(self.fe.report() if self.fe is not None else {})}
 
     def report(self) -> dict:
         ms = sorted(self.ms)
@@ -150,6 +197,11 @@ class EdimLink:
                "update_ms": {"n": len(ms), "median": ms[len(ms) // 2] if ms else None,
                              "p95": ms[int(len(ms) * 0.95)] if ms else None},
                "llm_calls": 0, "persisted": self.d is not None}
+        try:
+            from core import lineage
+            out["lineage"] = lineage.summary_line()      # Section 10: Echo's own tree, one line (generation, last verdict, survival rate)
+        except Exception as e:  # noqa: BLE001
+            self._fail("lineage", e)
         try:
             if self.d is not None:
                 out["dialogue"] = self.d.snapshot()

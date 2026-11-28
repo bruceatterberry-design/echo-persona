@@ -85,6 +85,18 @@ def archive_days(store: MemoryStore, root: Path, now: float | None = None) -> li
     return written
 
 
+def verify_day(root: Path, day: str) -> tuple[bool, str]:
+    """Does this day's archive still match its checksum file? (11-17 review: restore replayed archives without ever checking them.)"""
+    f = root / CONV_DIR / day[:4] / f"{day}.jsonl.xz"
+    side = f.with_name(f.name + ".sha256")
+    if not f.exists():
+        return False, f"{f.name} is missing"
+    if not side.exists():
+        return False, f"{f.name} has no checksum file"
+    want = side.read_text().split()[0] if side.read_text().split() else ""
+    return (True, "") if want and sha256_file(f) == want else (False, f"{f.name} does not match its checksum")
+
+
 def read_day(root: Path, day: str) -> list[dict]:
     """The archived turns of one day, straight from the original file."""
     return [json.loads(x) for x in lzma.decompress((root / CONV_DIR / day[:4] / f"{day}.jsonl.xz").read_bytes()).splitlines()]
@@ -113,6 +125,7 @@ def catalogue(store: MemoryStore, root: Path, max_bytes: int | None = None) -> d
         return {"connected": False}
     known = {r[0]: (r[1], r[2]) for r in store.db.execute("SELECT path, bytes, mtime FROM sources")}
     added = changed = read = 0
+    changed_paths: list[str] = []
     for dirpath, _dirs, files in os.walk(raw):
         for name in sorted(files):
             if name.startswith(".") or name.endswith(".sha256"):
@@ -123,14 +136,19 @@ def catalogue(store: MemoryStore, root: Path, max_bytes: int | None = None) -> d
             if known.get(rel) == (st.st_size, st.st_mtime):
                 continue
             if max_bytes is not None and read + st.st_size > max_bytes and read:
-                return {"connected": True, "added": added, "changed": changed, "bytes_read": read, "more": True}
+                return {"connected": True, "added": added, "changed": changed, "changed_paths": changed_paths, "bytes_read": read, "more": True}
             if rel in known:
-                changed += 1   # an original that changed size or time: recorded, and reported (originals shouldn't)
+                # 11-17 review: a changed original used to REPLACE the recorded checksum, so running this before verify() made the altered file pass as the new baseline.
+                # The first checksum stays the baseline; only size and time are updated (so it is not reported again), and verify() will flag the mismatch.
+                changed += 1
+                changed_paths.append(rel)
+                with store.db:
+                    store.db.execute("UPDATE sources SET bytes=?, mtime=? WHERE path=?", (st.st_size, st.st_mtime, rel))
             else:
                 added += 1
-            _record(store, rel, sha256_file(f), _kind(rel), f)
+                _record(store, rel, sha256_file(f), _kind(rel), f)
             read += st.st_size
-    return {"connected": True, "added": added, "changed": changed, "bytes_read": read, "more": False}
+    return {"connected": True, "added": added, "changed": changed, "changed_paths": changed_paths, "bytes_read": read, "more": False}
 
 
 def verify(store: MemoryStore, root: Path) -> dict:

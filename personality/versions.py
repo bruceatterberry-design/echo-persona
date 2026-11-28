@@ -1,6 +1,6 @@
 """Versions of Echo's personality, so changes can be compared and undone (Phase 3).
 
-A version is a copy of everything that shapes how Echo talks: the approved profile (profile.json), the review
+A version is a copy of everything that shapes how he talks: the approved profile (profile.json), the review
 decisions (draft.json) and the base prompt (config/personality.example.yaml). Stored in data/personality/versions/
 <NNN>-<time>/ with version.json (note, time, sha256 of each file). Nothing is ever deleted; restoring first saves the
 current state as a new version, so a restore can itself be undone.

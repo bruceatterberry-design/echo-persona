@@ -55,7 +55,7 @@ def test_bad_version_ids(tmp_path):
 
 
 def test_checks():
-    assert pe.check("They're Max and Ruby.", {"all": ["max", "ruby"]}) == []
+    assert pe.check("They're Milo and Daisy.", {"all": ["milo", "daisy"]}) == []
     assert pe.check("I don’t remember that, tell me?", {"any": pe.DONT_KNOW}) == []      # curly apostrophe
     assert pe.check("Paris was lovely, the Eiffel Tower!", {"any": pe.DONT_KNOW, "none": ["eiffel"]})
     assert pe.check("Good morning, hon.", {"none": [pe.PET_NAMES]}) and not pe.check("I love that idea.", {"none": [pe.PET_NAMES]})
@@ -76,7 +76,7 @@ def test_eval_and_version_api(tmp_path):
     with TestClient(create_app(cfg, EchoBackend(), MemoryStore(tmp_path / "m.sqlite"))) as c:
         cases = c.get("/api/personality/evals").json()["cases"]
         assert len(cases) == len(pe.DEFAULT_CASES) and not any(x["approved"] for x in cases)
-        assert c.patch("/api/personality/evals/unknown-teacher", json={"approved": True}).status_code == 200
+        assert c.patch("/api/personality/evals/recall-cats", json={"approved": True}).status_code == 200
         assert c.patch("/api/personality/evals/short", json={"remove": True}).status_code == 200
         c.post("/api/personality/evals/run", json={"note": "test"})
         for _ in range(100):
@@ -85,7 +85,7 @@ def test_eval_and_version_api(tmp_path):
                 break
             time.sleep(0.05)
         assert j["last"]["summary"]["total"] == 2 * (len(pe.DEFAULT_CASES) - 1) and j["last"]["version"]
-        assert [x for x in j["cases"] if x["id"] == "unknown-teacher"][0]["approved"]
+        assert [x for x in j["cases"] if x["id"] == "recall-cats"][0]["approved"]
         v = c.post("/api/personality/versions", json={"note": "mine"}).json()
         assert c.get("/api/personality/versions").json()["current"] == v["id"]
         assert c.get(f"/api/personality/versions/{v['id']}/diff").json()["traits_added"] == []

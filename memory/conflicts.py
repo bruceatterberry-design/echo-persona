@@ -28,7 +28,7 @@ Examples:
 "I lived in Denver as a kid." / "I live in Austin now." -> contradicts: false (different times)
 "My sister is Ann." / "Ann is a nurse." -> contradicts: false (adds a fact)
 "I have one son." / "My sons are Joe and Sam." -> contradicts: true (one vs two)
-"My cat is Tiger." / "My cat is Smokey." -> contradicts: true (different name)
+"My cat is Tiger." / "My cat is Misty." -> contradicts: true (different name)
 "I hate cold weather." / "I love cold weather." -> contradicts: true
 
 Note 1: {a}

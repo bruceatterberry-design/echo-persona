@@ -70,7 +70,7 @@ def test_answers_only_from_owner_or_typed_within_window_and_declines(tmp_path):
 
 def test_state_survives_restart(tmp_path):
     store, c = make(tmp_path)
-    c.asked(QS[0], 100.0); c.queue_answer(QS[0], "My grandma's porch in Springfield.", 100.0)
+    c.asked(QS[0], 100.0); c.queue_answer(QS[0], "My grandma's porch in Peoria.", 100.0)
     store.close()
     store2, c2 = make(tmp_path)
     assert c2.pending(150.0)["id"] == "c1" and c2.pop_answers()[0]["text"].startswith("My grandma") and c2.pop_answers() == []
@@ -100,7 +100,7 @@ def test_conversation_asks_owner_and_queues_his_answer(tmp_path, monkeypatch):
             ws.send_json({"text": text, "speaker": speaker})
             while ws.receive_json().get("state") != "idle":
                 pass
-        say("Ask me something about my life", "loved_one")        # loved one: never asked (speaker filtered: no profiles → None)
+        say("Ask me something about my life", "loved_one")        # the loved one: never asked (speaker filtered: no profiles → None)
         say("Ask me something about my life", "owner")
     assert all("learn more about the owner" not in m[-1]["content"] for m in b.seen)   # "owner" isn't a known profile here
 
@@ -124,7 +124,7 @@ def test_conversation_with_known_owner_voice(tmp_path, monkeypatch):
                 pass
         say("Ask me something about my life", "loved_one")
         say("Ask me something about my life", "owner")
-        say("My earliest memory is sitting on my grandma's porch in Springfield eating watermelon.", "owner")
+        say("My earliest memory is sitting on my grandma's porch in Peoria eating watermelon.", "owner")
     users = [m[-1]["content"] for m in b.seen]
     assert "learn more about the owner" not in users[0] and "What's your earliest memory?" in users[1]
     assert "learn more about the owner" not in users[2]
@@ -146,7 +146,7 @@ def test_asked_in_needs_the_real_question():
 def test_asked_in_rejects_a_different_question_sharing_one_word():
     from memory.curiosity import asked_in
     q = {"text": "What was your first car, and where did you go in it?"}
-    assert not asked_in("What was it like when you first started dating Sam?", q)
+    assert not asked_in("What was it like when you first started dating the loved one?", q)
 
 
 def test_old_questions_hidden_from_the_model(tmp_path):
@@ -156,7 +156,7 @@ def test_old_questions_hidden_from_the_model(tmp_path):
     r = ("Sure thing. I'm opening YouTube now. Tell me any memory you'd like me to keep. "
          "Start with when it was and who was there.")
     assert c.scrub(r) == "Sure thing. I'm opening YouTube now."
-    assert c.scrub("We went to the lake in June. Sam was there.") == "We went to the lake in June. Sam was there."
+    assert c.scrub("We went to the lake in June. the loved one was there.") == "We went to the lake in June. the loved one was there."
 
 
 # ---- story threads (the owner 2026-10-31: thoughtful follow-ups about the same story, not "another trip") ----
@@ -199,7 +199,7 @@ def test_changing_the_subject_ends_the_thread(tmp_path):
     assert not c.in_thread(111.0)
 
 
-def test_loved_one_story_starts_a_thread_and_is_marked_as_theirs(tmp_path):
+def test_loved_one_story_starts_a_thread_and_is_marked_as_hers(tmp_path):
     _, c = make(tmp_path)
     h, ans = c.follow("loved_one", "When I was little we lived near the river and I used to catch crawdads with my brother.",
                       "Where did you grow up, the loved one?", 100.0)
@@ -298,7 +298,7 @@ def test_photo_questions_from_memory_text(tmp_path):
     c, _ = store.add(Memory(content='A photo in my "Cats" collection. the owner says: This is Milo. What the photo shows: '
                             'a gray tabby cat.', source="photo:ghi"))
     d, _ = store.add(Memory(content='A photo in my "Our home" collection. Taken on 3 January 2026 (date from the camera). '
-                            'What the photo shows: A close-up selfie shows a man in a green jacket and a gray hoodie.',
+                            'What the photo shows: A close-up selfie shows a man wearing glasses and a gray hoodie.',
                             source="photo:jkl"))
     qs = {q["memory_id"]: q for q in initiative.photo_questions(store)}
     assert c.id not in qs                                                  # captioned by the owner: nothing to ask
@@ -319,8 +319,8 @@ def test_photo_question_counts_as_asked_when_reworded():
     assert not asked_in("I found a photo from October 2021 of four adults.", q)      # nothing asked
 
 
-def test_yes_its_me_on_a_photo_is_an_answer_and_echo_knows_its_the_owner_and_himself(tmp_path):
-    """the owner 2026-11-03: a confirmed photo of the owner is the owner AND, as their digital self, Echo too."""
+def test_yes_its_me_on_a_photo_is_an_answer_and_echo_knows_its_dad_and_himself(tmp_path):
+    """the owner 2026-11-03: a confirmed photo of the owner is the owner AND, as his digital self, Echo too."""
     from memory.curiosity import Curiosity
     store = MemoryStore(tmp_path / "m.sqlite")
     c = Curiosity(store, bank=tmp_path / "none.json")
@@ -330,8 +330,8 @@ def test_yes_its_me_on_a_photo_is_an_answer_and_echo_knows_its_the_owner_and_him
     assert c.take_answer("owner", "Yes, that's me.")["id"] == "photo:5"
     assert c.state()["answered_ids"] == ["photo:5"]
     hint = c.start_thread(q["text"], "owner", photo=True, answer="Yes, that's me.")
-    assert "Alex" in hint and "digital self" in hint and "me as well" in hint
-    other = c.start_thread(q["text"], "owner", photo=True, answer="No, that's my brother at his wedding.")
+    assert "the owner" in hint and "digital self" in hint and "me as well" in hint
+    other = c.start_thread(q["text"], "owner", photo=True, answer="No, that's my brother Robert at his wedding.")
     assert "digital self" not in other and "photo" in other
     c.asked({**q, "id": "photo:6"})
     assert c.take_answer("owner", "No.") is not None                      # a plain no answers it too
@@ -372,6 +372,20 @@ def test_dream_questions_alternate_and_never_repeat(tmp_path):
     assert not c.next_question()["id"].startswith("dream:")              # all dream questions used up
 
 
+def test_at_most_three_dream_questions_a_day(tmp_path):   # master prompt 2026-11-10
+    import time
+    from memory.curiosity import Curiosity
+    from memory.store import MemoryStore
+    dq = [{"id": f"dream:{i}", "text": f"Dream question {i}?", "period": None} for i in range(6)]
+    c = Curiosity(MemoryStore(tmp_path / "m.sqlite"), dreams=lambda: dq)
+    asked = []
+    for _ in range(12):
+        q = c.next_question(); asked.append(q["id"]); c.asked(q)
+    assert sum(a.startswith("dream:") for a in asked) == 3 and c.dreams_today() == 3
+    st = c.state(); st["dream_days"] = {"2000-01-01": 3}; c._save(st)            # yesterday's count doesn't block today
+    assert c.dreams_today(time.time()) == 0
+
+
 def test_broken_dream_source_is_ignored(tmp_path):
     from memory.curiosity import Curiosity
     from memory.store import MemoryStore
@@ -387,3 +401,44 @@ def test_my_questions_wait_for_a_lull():   # 2026-11-05: a photo question cut ac
               "Let's play some Steely Dan.", "Can you open the weather?",
               "Well, just remember that we're still two separate individuals, even though you're basically a clone."]:
         assert not lull(t), t
+
+
+def test_dream_question_memory_numbers_become_real_photos(tmp_path):
+    """2026-11-12: Echo asked about 'memory:223 and memory:225', which the owner can't see. Now: real details + the photo."""
+    import sqlite3
+    from types import SimpleNamespace
+    from memory import dreamq
+    db = sqlite3.connect(":memory:")
+    db.execute("CREATE TABLE memories (id INTEGER, content TEXT, source TEXT, hidden REAL)")
+    db.execute("INSERT INTO memories VALUES (223, 'A photo. Taken on 16 July 2011. What the photo shows: This photo shows three people on a couch.', 'photo:b01b3d3982ba17a8', NULL)")
+    q = dreamq.plain({"id": "dream:x", "text": "Question to explore: the owner, could you imagine a song like in memory:223 and memory:999?"}, SimpleNamespace(db=db))
+    assert "memory" not in q["text"].lower() and "223" not in q["text"] and "999" not in q["text"]
+    assert "July 2011" in q["intro"] and "three people on a couch" in q["intro"]
+    assert q["photo_shas"] == ["b01b3d3982ba17a8"]
+    plain_q = {"id": "dream:y", "text": "How are you?"}
+    assert dreamq.plain(plain_q, SimpleNamespace(db=db))["text"] == "How are you?"
+
+
+def test_speech_never_reads_web_addresses_or_markdown():
+    """Found 2026-11-12: a research answer ended with 'Sources read: ... (https://www.sciencedirect.com/...)': the voice choked on the addresses and the speech stuttered."""
+    from core.schema import speakable
+    t = ("Sources read: ScienceDirect article (https://www.sciencedirect.com/science/article/pii/S030645652400189X) and PubMed Central review "
+         "(https://pmc.ncbi.nlm.nih.gov/articles/PMC9518606/). See also www.example.org/x.")
+    out = speakable(t)
+    assert "http" not in out and "www" not in out and "()" not in out and "( )" not in out
+    assert out.startswith("Sources read: ScienceDirect article and PubMed Central review") and out.endswith("See also.")
+    assert speakable("VERIFIED: two sources agree [1][2]. UNCERTAIN: one source.") == "Verified: two sources agree. Uncertain: one source."
+    assert speakable("**Bold** and `code` and # heading") == "Bold and code and heading"
+    assert speakable("- first\n- second") == "first\nsecond"
+    assert speakable("NASA and NOAA agree 😊") == "NASA and NOAA agree"                # real acronyms are left alone
+
+
+def test_a_thank_you_is_a_close_not_a_pause():   # 2026-11-25: eval suite social-07 "Thanks, that helped." got a life question tacked on
+    from memory.curiosity import lull
+    for t in ["Thanks, that helped.", "Thank you so much.", "Thanks a lot", "Thx", "I appreciate it.", "Thanks, that's all"]:
+        assert not lull(t), t
+    for t in ["Yeah, it was a nice day", "No problem.", "It's going well.", "that was a good day, thanks.", "Oh, I thanked him for the ride."]:
+        assert lull(t), t
+    for t in ["Okay, thanks.", "Great, thank you!", "Echo, thanks a lot"]:
+        assert not lull(t), t
+

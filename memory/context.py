@@ -4,7 +4,7 @@ Replaces "every fact, or the latest 40" in the system prompt with a small, stabl
 (memory/consolidate.py), so it stays the same size however much Echo remembers:
 
   * People and pets: the most-mentioned people/things, each as one line of facts
-    ("Sam: married to the owner; a nurse; middle name Lee; likes apple pie").
+    ("the loved one: married to the owner; a teacher; name Lee; likes apple pie").
   * Things I remember: the highest-priority memories in use (not conversation notes), up to a character budget,
     marked "(inferred, not confirmed)" or "(may disagree with another memory)" as before.
 
@@ -14,6 +14,8 @@ Identity (who Echo is, how he talks) stays in the personality prompt and the own
 have their own versions (personality/versions.py).
 """
 from __future__ import annotations
+
+import time
 
 
 from memory.entities import Entities
@@ -86,15 +88,26 @@ class Pack:
     def __init__(self, store: MemoryStore, ents: Entities, recall: Retriever, budget: int = BUDGET_CHARS):
         self.store, self.ents, self.recall, self.budget = store, ents, recall, budget
         self.ver, self.text, self.ids = None, "", set()
+        self.built_at = 0.0
 
     def stale(self) -> bool:
         return self.ver != _version(self.store)
+
+    def leaks(self) -> bool:
+        """11-17 review: the cached pack kept a memory's text after it was forgotten, erased or corrected. True if any memory in the pack is now hidden, gone or edited."""
+        ids = list(self.ids)
+        if not ids:
+            return False
+        marks = ",".join("?" * len(ids))
+        ok = self.store.db.execute(f"SELECT count(*) FROM memories WHERE id IN ({marks}) AND hidden IS NULL AND updated <= ?", (*ids, self.built_at)).fetchone()[0]
+        return ok < len(ids)
 
     def get(self, refresh: bool = True) -> tuple[str, set[int]]:
         """With refresh=False the pack stays as it was (unless there is none yet): during a conversation a changed
         pack would make a checkpoint-only model (qwen3.5) re-read the whole prompt (~20 s). New memories still reach
         the model through retrieval meanwhile; the quiet-time loop refreshes the pack and re-reads it."""
-        if self.ver is None or (refresh and self.stale()):
+        if self.ver is None or (refresh and self.stale()) or self.leaks():      # privacy beats the prompt cache: a forgotten or corrected memory leaves the pack at once
+            self.built_at = time.time()
             self.ver = _version(self.store)
             self.text, self.ids = build(self.store, self.ents, self.recall, self.budget)
         return self.text, self.ids

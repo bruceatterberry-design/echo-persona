@@ -38,3 +38,22 @@ def test_models_with_structured_output_are_asked_once(monkeypatch):
     monkeypatch.setattr(httpx, "post", lambda url, timeout, json: sent.append(json) or Resp(200, {"message": {"content": "{}"}}))
     chat_post("http://x", {"model": "m", "format": "json", "messages": [{"role": "user", "content": "Q"}]}, 5)
     assert len(sent) == 1
+
+
+def test_health_matches_a_model_pulled_without_a_tag(monkeypatch):
+    """Ollama lists 'name:latest'; config may say just 'name'. That is the same model, so health must say ok."""
+    import asyncio
+
+    from core.config import LLMConfig
+    from core.llm import OllamaBackend
+
+    def health(model, listed):
+        b = OllamaBackend(LLMConfig(model=model))
+
+        async def get(url, timeout=None):
+            return Resp(200, {"models": [{"name": n} for n in listed]})
+        monkeypatch.setattr(b.client, "get", get)
+        return asyncio.run(b.health())["ok"]
+    assert health("echo-trained-1", ["echo-trained-1:latest"]) is True
+    assert health("qwen3:8b", ["qwen3:8b"]) is True
+    assert health("echo-trained-1", ["qwen3:8b"]) is False

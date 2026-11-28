@@ -1,0 +1,13 @@
+{
+ "_help": "Startup rule (the owner, 2026-11-24): at login only what Echo uses may start by itself. scripts/startup_guard.py runs once at every login (LaunchAgent com.echopersona.startup-guard): login items and user launch agents that are NOT listed here are switched off and remembered in data/startup_guard.json so `startup_guard.py --restore` can put them back. Apps you open yourself are never touched.",
+ "launch_agent_prefixes": ["com.echopersona.", "com.echomesh.", "com.echolink."],
+ "launch_agent_labels": {
+  "com.user.soundbarfix": "reconnects the Bluetooth soundbar Echo speaks through when its link sticks at 48 kHz",
+  "com.google.GoogleUpdater.wake": "keeps Chrome (Echo's browser) updated; it runs for a second each hour, nothing stays in memory",
+  "com.google.keystone.agent": "same, Chrome updates",
+  "com.google.keystone.xpcservice": "same, Chrome updates"
+ },
+ "login_items": {
+  "BetterDisplay": "display settings for the monitor (kept until the owner says whether Echo's screen depends on it)"
+ }
+}

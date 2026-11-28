@@ -88,9 +88,9 @@ fun App(store: Store) {
 
 @Composable
 fun Consent(store: Store, done: () -> Unit) {
-    var name by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf("the owner") }
     Column(Modifier.fillMaxSize().padding(24.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text("ECHO COLLECTOR", color = Accent, letterSpacing = 3.sp, fontSize = 14.sp)
+        Text("SWEETIE COLLECTOR", color = Accent, letterSpacing = 3.sp, fontSize = 14.sp)
         Text("Before we start", fontSize = 26.sp, color = TextC)
         Text(Store.CONSENT_TEXT, color = TextC, fontSize = 16.sp)
         Text("Recording only happens when you press Record, while this screen is open. A red banner shows whenever the camera or microphone is on. This app has no internet access.", color = Dim, fontSize = 14.sp)
@@ -124,7 +124,7 @@ fun Home(store: Store, refresh: Int, expressions: () -> Unit, memories: () -> Un
     var target by remember { mutableIntStateOf(store.targetDays) }
     var freed by remember { mutableStateOf<Int?>(null) }
     Column(Modifier.fillMaxSize().padding(24.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("ECHO COLLECTOR", color = Accent, letterSpacing = 3.sp, fontSize = 14.sp)
+        Text("SWEETIE COLLECTOR", color = Accent, letterSpacing = 3.sp, fontSize = 14.sp)
         Text("Day ${minOf(s.days + if (s.todayCount == 0) 1 else 0, target)} of $target", fontSize = 30.sp, color = TextC)
         Text("Today: ${s.todayCount} of 2 sessions", color = if (s.todayCount >= 2) Good else Dim)
         if (recovered > 0) Text("Saved $recovered session(s) that were left open. Nothing was lost.", color = Good, fontSize = 13.sp)
@@ -166,7 +166,7 @@ fun Home(store: Store, refresh: Int, expressions: () -> Unit, memories: () -> Un
         }
         if (free) OutlinedButton({ freed = store.freeVerifiedSpace() }) { Text("Free up space now") }
         freed?.let { Text("Removed $it verified recording(s) from the phone. The Mac keeps the originals.", color = Good, fontSize = 13.sp) }
-        Text("To copy recordings to the Mac: plug this phone into the Mac with a USB cable, then click \"Copy from phone\" in Avatar Collector on the Mac. Expression sessions become a preview there for your avatar's face.",
+        Text("To copy recordings to the Mac: plug this phone into the Mac with a USB cable, then click \"Copy from phone\" in Avatar Collector on the Mac. Expression sessions become a preview there for Echo's face.",
             color = Dim, fontSize = 13.sp)
     }
 }
@@ -314,7 +314,7 @@ fun SessionScreen(store: Store, expressions: Boolean = false, memories: Boolean 
             Text("Step ${i + 1} of ${plan.size} · ${task.category.replace('_', ' ')}", color = Accent, fontSize = 13.sp, letterSpacing = 1.sp)
             Text(task.title, color = Dim, fontSize = 15.sp)
             if (task.kind == Kind.MEMORY && !recording && lastTake == null)
-                Text("Tell it like you'd tell someone you love: when it was, who was there, where, and what happened. Skip any question you'd rather not answer.", color = Dim, fontSize = 14.sp)
+                Text("Tell it like you'd tell the loved one: when it was, who was there, where, and what happened. Skip any question you'd rather not answer.", color = Dim, fontSize = 14.sp)
             Text(task.text, color = TextC, fontSize = if (task.kind == Kind.VOICE) 26.sp else 21.sp, lineHeight = 32.sp)
             if (camera) {
                 if (granted) AndroidView({ previewView }, Modifier.fillMaxWidth().weight(1f))

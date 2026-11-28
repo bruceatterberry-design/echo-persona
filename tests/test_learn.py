@@ -11,8 +11,8 @@ from memory.retrieve import Retriever, format_for_message
 from memory.store import Memory, MemoryStore
 from tests.test_entities import SEEDS
 
-TEXT = ("Kentucky Lake is a reservoir on the Tennessee River in Kentucky and Tennessee. It was made in 1944 when "
-        "the Kentucky Dam was finished, and it is one of the largest man-made lakes in the eastern United States.\n\n"
+TEXT = ("Ohio Lake is a reservoir on the Tennessee River in Ohio and Tennessee. It was made in 1944 when "
+        "the Ohio Dam was finished, and it is one of the largest man-made lakes in the eastern United States.\n\n"
         + "\n\n".join(f"Note {i}: crappie bite best in month {i} near {w} where the water is {d} feet deep and the "
                         f"bottom holds {b}, so anglers bring {t} and fish slowly along the edges in the morning."
                         for i, (w, d, b, t) in enumerate([("brush piles", 6, "stumps", "minnows"), ("the bridges", 12, "rock", "jigs"),
@@ -29,7 +29,7 @@ def world(tmp_path):
 
 def test_text_is_learned_as_marked_passages_and_the_original_kept(world):
     s, L, root = world
-    jid = L.add_file("lake notes.txt", TEXT.encode(), title="Kentucky Lake")
+    jid = L.add_file("lake notes.txt", TEXT.encode(), title="Ohio Lake")
     assert L.add_file("copy.txt", TEXT.encode()) == jid                      # same document twice: one job
     assert L.process_pending() == 1
     job = L.jobs()[0]
@@ -38,23 +38,23 @@ def test_text_is_learned_as_marked_passages_and_the_original_kept(world):
     assert orig.read_bytes() == TEXT.encode() and not os.access(orig, os.W_OK)
     assert s.db.execute("SELECT kind FROM sources WHERE path=?", (job["original"],)).fetchone()[0] == "learned"
     k = [m for m in s.all() if m.kind == "knowledge"]
-    assert all(m.status == "learned" and m.content.startswith("From “Kentucky Lake”:") and m.span.startswith("chars:")
+    assert all(m.status == "learned" and m.content.startswith("From “Ohio Lake”:") and m.span.startswith("chars:")
                for m in k)
 
 
 def test_learned_material_stays_out_of_life_facts_and_the_pack(world):
     s, L, root = world
-    s.save(Memory(content="the owner went fishing at the lake."))
-    L.add_file("lake.txt", TEXT.encode(), title="Kentucky Lake"); L.process_pending()
+    s.save(Memory(content="the owner went fishing at Ohio Lake."))
+    L.add_file("lake.txt", TEXT.encode(), title="Ohio Lake"); L.process_pending()
     e = Entities(s, SEEDS)
     assert all(m.kind != "knowledge" for m in e.pending(100))                # never read for facts about our lives
     assert all(m.kind != "knowledge" for m in s.facts())
     from memory.context import build
     text, ids = build(s, e, Retriever(s, e))
-    assert "Kentucky Dam" not in text
-    res = Retriever(s, e).retrieve("When was the Kentucky Dam finished?")
+    assert "Ohio Dam" not in text
+    res = Retriever(s, e).retrieve("When was the Ohio Dam finished?")
     note = format_for_message(res, s)
-    assert "1944" in note and "learned from something I was given to read" in note
+    assert "1944" in note and "learned from reading" in note
 
 
 def test_forget_a_document_hides_all_its_passages_and_can_bring_them_back(world):
@@ -80,7 +80,7 @@ def test_other_formats(world, tmp_path, ext):
     job = L.jobs()[0]
     assert job["status"] == "done", job["error"]
     text = " ".join(m.content for m in s.all() if m.kind == "knowledge")
-    assert "Kentucky Dam" in text and "var x" not in text
+    assert "Ohio Dam" in text and "var x" not in text
 
 
 def test_unreadable_and_unsupported_are_said_plainly(world):

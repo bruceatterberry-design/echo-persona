@@ -1,4 +1,4 @@
-"""Copy Echo Persona Collector recordings from the Android phone over USB (adb), verify, and receipt them.
+"""Copy Echo Collector recordings from the Android phone over USB (adb), verify, and receipt them.
 
 Per session: pull to staging/phone/<id>.partial → check every take's sha256 against its metadata → move to
 raw/phone/<id>/ (read-only) → push receipts/<id>.json back to the phone. Idempotent and resumable: a session is
@@ -18,7 +18,7 @@ from typing import Protocol
 
 PKG = "com.echopersona.collector"
 PHONE_FILES = f"/sdcard/Android/data/{PKG}/files"
-ADB = shutil.which("adb") or str(Path.home() / "Library" / "Android" / "sdk" / "platform-tools" / "adb")
+ADB = str(Path.home() / "Library" / "Android" / "sdk" / "platform-tools" / "adb")
 SESSION_RE = re.compile(r"^\d{8}-\d{6}x*$")
 MEDIA_EXT = {".wav", ".mp4", ".jpg"}
 
@@ -105,7 +105,7 @@ def verify_session(folder: Path) -> dict[str, str]:
 def sync(phone: Phone, dataset_root: str | Path) -> dict:
     root = Path(dataset_root)
     if not root.is_dir():
-        raise SyncError("external SSD not connected")
+        raise SyncError("Samsung SSD not connected")
     devs = phone.devices()
     if not devs:
         raise SyncError("No phone found. Plug it in with a USB cable and make sure USB debugging is on.")

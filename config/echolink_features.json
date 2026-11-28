@@ -1,0 +1,15 @@
+{
+ "users": {
+  "loved_one": {
+   "off": [
+    "notifications",
+    "world"
+   ],
+   "on": [
+    "scanner",
+    "show_echo",
+    "newtricks"
+   ]
+  }
+ }
+}

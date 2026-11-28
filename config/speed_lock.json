@@ -1,0 +1,9 @@
+{
+ "_about": "the owner 2026-11-25: 'keep everything we fixed as the default and no matter what the circumstance, dont let any process change this behavior. I want fast, fast, fast.' core/speedlock.py compares the live system with these values at startup and every 10 minutes: the config switches are put back automatically; anything else is reported loudly (log, /api/speed). Change a value here only on purpose.",
+ "evolution": {"stable_tools": true, "quiet_batch": true},
+ "echo_yaml": {"keep_alive": "4h"},
+ "ollama_env": {
+  "OLLAMA_KEEP_ALIVE": "4h", "OLLAMA_FLASH_ATTENTION": "1", "OLLAMA_KV_CACHE_TYPE": "q8_0", "OLLAMA_CONTEXT_LENGTH": "16384",
+  "LLAMA_ARG_CHECKPOINT_MIN_SPACING_NT": "64", "LLAMA_ARG_CTX_CHECKPOINTS": "16", "LLAMA_ARG_CACHE_RAM": "1024", "OLLAMA_MAX_LOADED_MODELS": "2"},
+ "scheduler": {"background": true, "max_quiet_seconds": 20}
+}

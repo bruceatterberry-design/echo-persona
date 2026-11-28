@@ -81,30 +81,73 @@ def verify(p: Path) -> bool:
     return side.exists() and side.read_text().split()[0] == _sha(p)
 
 
-def restore(snap: Path, target: Path, dataset_root: Path | None = None) -> dict:
-    """Restore a snapshot to `target` (call with Echo stopped, or on a scratch path), then replay later turns from the
-    day archives. A damaged snapshot is refused and the target is left untouched."""
+def restore(snap: Path, target: Path, dataset_root: Path | None = None, journal: Path | None = None) -> dict:
+    """Restore a snapshot to `target` (call with Echo stopped, or on a scratch path), then replay later turns from the day archives and the turn journal.
+    11-17 review: this used to replace the target FIRST and replay afterwards without checking the archives, so a damaged archive left a half-restored
+    database. Now everything is built in a staging file next to the target, every archive is checked against its checksum, and the staging file replaces
+    the target only when all of it succeeded. A damaged snapshot or archive is refused and the target is left untouched."""
     t0 = time.perf_counter()
     if not verify(snap):
         raise ValueError(f"{snap.name}: checksum doesn't match; not restored")
-    with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
-        raw = Path(tmp) / "snap.sqlite"
-        with gzip.open(snap, "rb") as src, open(raw, "wb") as dst:
-            shutil.copyfileobj(src, dst, 1 << 20)
-        MemoryStore.restore(raw, target)                          # integrity-checked before and after
-    t_restore = time.perf_counter() - t0
-    replayed = 0
-    if dataset_root and (dataset_root / archive.CONV_DIR).exists():
-        db = sqlite3.connect(target)
-        last = db.execute("SELECT COALESCE(MAX(id), 0) FROM turns").fetchone()[0]
-        for f in sorted((dataset_root / archive.CONV_DIR).glob("*/*.jsonl.xz")):
-            rows = [t for t in archive.read_day(dataset_root, f.name[:10]) if t["id"] > last]
-            with db:
-                db.executemany("INSERT OR IGNORE INTO turns(id, role, content, ts, speaker) VALUES (?,?,?,?,?)",
-                               [(t["id"], t["role"], t["content"], t["ts"], t.get("speaker")) for t in rows])
-            replayed += len(rows)
-        db.close()
+    staging = target.with_name(target.name + ".restoring")
+    staging.unlink(missing_ok=True)
+    try:
+        with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
+            raw = Path(tmp) / "snap.sqlite"
+            with gzip.open(snap, "rb") as src, open(raw, "wb") as dst:
+                shutil.copyfileobj(src, dst, 1 << 20)
+            MemoryStore.restore(raw, staging)                         # integrity-checked before and after
+        t_restore = time.perf_counter() - t0
+        replayed = 0
+        db = sqlite3.connect(staging)
+        try:
+            last = db.execute("SELECT COALESCE(MAX(id), 0) FROM turns").fetchone()[0]
+            if dataset_root and (dataset_root / archive.CONV_DIR).exists():
+                for f in sorted((dataset_root / archive.CONV_DIR).glob("*/*.jsonl.xz")):
+                    day = f.name[:10]
+                    ok, why = archive.verify_day(dataset_root, day)
+                    if not ok:
+                        raise ValueError(f"conversation archive problem, nothing was restored: {why}")
+                    rows = [t for t in archive.read_day(dataset_root, day) if t["id"] > last]
+                    with db:
+                        db.executemany("INSERT OR IGNORE INTO turns(id, role, content, ts, speaker) VALUES (?,?,?,?,?)",
+                                       [(t["id"], t["role"], t["content"], t["ts"], t.get("speaker")) for t in rows])
+                    replayed += len(rows)
+            replayed += replay_journal(db, journal or journal_dir(target))          # today's turns, which no day archive holds yet
+            ok = db.execute("PRAGMA integrity_check").fetchone()[0]
+            if ok != "ok":
+                raise sqlite3.DatabaseError(f"restored database failed its integrity check: {ok}")
+        finally:
+            db.close()
+        os.replace(staging, target)                                     # only now does the target change
+    except BaseException:
+        staging.unlink(missing_ok=True)
+        raise
     return {"restore_s": round(t_restore, 2), "replayed_turns": replayed, "seconds": round(time.perf_counter() - t0, 2)}
+
+
+def journal_dir(db_path: Path) -> Path:
+    return Path(db_path).parent / "turn-journal"
+
+
+def replay_journal(db, folder: Path) -> int:
+    """Turns from the per-day journal (one JSON line per turn, written as they happen) that the database does not have."""
+    n = 0
+    if not folder.exists():
+        return 0
+    for f in sorted(folder.glob("*.jsonl")):
+        rows = []
+        for line in f.read_text(errors="ignore").splitlines():
+            try:
+                t = json.loads(line)
+                rows.append((int(t["id"]), t["role"], t["content"], t["ts"], t.get("speaker")))
+            except (ValueError, KeyError, TypeError):
+                continue                                                  # a torn last line after a crash: skip it
+        with db:
+            before = db.execute("SELECT COUNT(*) FROM turns").fetchone()[0]
+            db.executemany("INSERT OR IGNORE INTO turns(id, role, content, ts, speaker) VALUES (?,?,?,?,?)", rows)
+            n += db.execute("SELECT COUNT(*) FROM turns").fetchone()[0] - before
+    return n
 
 
 def counts(path: Path) -> dict:
@@ -123,7 +166,7 @@ def drill(store: MemoryStore, folder: Path, dataset_root: Path | None = None) ->
     snap = snapshots(folder)[0]
     with tempfile.TemporaryDirectory(dir=folder) as tmp:
         target = Path(tmp) / "restored.sqlite"
-        r = restore(snap, target, dataset_root)
+        r = restore(snap, target, dataset_root, journal=journal_dir(store.path))
         db = sqlite3.connect(target)
         ok = db.execute("PRAGMA integrity_check").fetchone()[0]
         db.close()
@@ -133,7 +176,8 @@ def drill(store: MemoryStore, folder: Path, dataset_root: Path | None = None) ->
               "integrity": ok, "live": live, "restored": got, "replayed_turns": r["replayed_turns"],
               "restore_s": r["restore_s"], "total_s": round(time.perf_counter() - t0, 2),
               "turns_complete": got["turns"] >= live["turns"] - _today_turns(store),
-              "ok": ok == "ok"}
+              }
+    report["ok"] = ok == "ok" and report["turns_complete"]          # 11-17 review: an intact database that is missing turns is NOT a successful recovery
     if snap_info:
         report["snapshot_made"] = snap_info
     (folder / "drill.json").write_text(json.dumps(report, indent=1))

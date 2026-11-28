@@ -25,7 +25,8 @@ CTL = "http://127.0.0.1:47803"
 
 def call(method: str, path: str, timeout: float = 15, **kw):
     try:
-        r = httpx.request(method, CTL + path, timeout=timeout, **kw)
+        from . import store
+        r = httpx.request(method, CTL + path, timeout=timeout, headers={"X-Bridge-Token": store.control_token()}, **kw)
     except httpx.ConnectError:
         sys.exit("The dream bridge isn't running. Start it with: launchctl kickstart gui/$(id -u)/com.echopersona.dreambridge")
     if r.status_code >= 400:

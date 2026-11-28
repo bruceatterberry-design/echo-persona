@@ -1,7 +1,7 @@
 """Face reference library: import photos from staging, find faces, let the owner review them.
 
 Layout under dataset_root:
-  staging/face/photos-current/...       dropped-in files (The owner's downloads); never modified
+  staging/face/photos-current/...       dropped-in files (the owner's downloads); never modified
   staging/face/photos-younger/<age>/... younger photos, optional age subfolders ("20s", "30s"...)
   raw/face/<sha16>.<ext> (+ .meta.json) ORIGINAL photo, copied read-only once a face in it is approved
   derived/face/crops-v1/<sha16>-faceNN.jpg  512 px face crops (Apple Vision)
@@ -130,7 +130,7 @@ class FaceLibrary:
     def scan(self) -> dict:
         """Find new photos in staging, detect faces, add them to the index. Safe to run repeatedly."""
         if not self.staging.is_dir():
-            raise FaceError("Face staging folder not found. Is the external SSD plugged in?")
+            raise FaceError("Face staging folder not found. Is the Samsung SSD plugged in?")
         if not FACEFIND.exists():
             raise FaceError("face finder not built: run scripts/build_face_tools.sh")
         with self.lock:

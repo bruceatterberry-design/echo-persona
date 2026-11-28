@@ -382,3 +382,63 @@ def test_no_wake_when_up_or_unpaired_or_switched_off(monkeypatch):
 
 async def _nosleep(_s):
     return None
+
+
+def _escalation_setup(escalate_cfg=True, flag="tower"):
+    seen = []
+
+    async def tower(task, parts):
+        return ["weak A", "fine B"]
+
+    async def esc(task, parts, did=""):
+        seen.append(list(parts))
+        return ["strong A"]
+    tower.escalate = esc
+
+    async def critic(task, parts, drafts):
+        return {"issues": [{"part": 1, "draft": flag, "kind": "mistake", "note": "wrong sum"}], "summary": "ok"}
+    cfg = dict(daydream.DEFAULTS, tower=dict(daydream.DEFAULTS["tower"], escalate=escalate_cfg))
+    return tower, critic, cfg, seen
+
+
+def test_flagged_tower_part_is_redrafted_on_the_larger_model():
+    tower, critic, cfg, seen = _escalation_setup()
+    log = []
+    res = asyncio.run(daydream.run("t", local(log), cfg, {"tower": tower}, critic))
+    assert seen == [["part A"]]                                         # only the flagged part goes up
+    assert res.drafts["tower"] == ["strong A", "fine B"] and res.escalated == 1 and res.issues == []
+    merge = log[-1]["messages"][-1]["content"]
+    assert "Draft (tower): strong A" in merge and "weak A" not in merge and "redrafted part 1" in merge
+
+
+def test_no_escalation_when_off_or_when_the_flag_is_about_another_helper():
+    for cfg_on, flag in ((False, "tower"), (True, "claude")):
+        tower, critic, cfg, seen = _escalation_setup(cfg_on, flag)
+        res = asyncio.run(daydream.run("t", local([]), cfg, {"tower": tower}, critic))
+        assert seen == [] and res.drafts["tower"][0] == "weak A" and res.escalated == 0
+
+
+def test_escalation_that_fails_keeps_the_first_draft():
+    tower, critic, cfg, seen = _escalation_setup()
+
+    async def nope(task, parts, did=""):
+        return None
+    tower.escalate = nope
+    res = asyncio.run(daydream.run("t", local([]), cfg, {"tower": tower}, critic))
+    assert res.drafts["tower"] == ["weak A", "fine B"] and res.escalated == 0 and len(res.issues) == 1
+
+
+def test_tower_request_carries_model_tier_only_when_asked():
+    sent = []
+
+    def handler(req):
+        import json as _j
+        if req.url.path.endswith("/daydream/request"):
+            sent.append(_j.loads(req.content))
+            return httpx.Response(200, json={"status": "ok", "drafts": ["x"]})
+        return httpx.Response(200, json={"tower": {"on_network": True}, "link": {"ok": True}})
+    cfg = dict(daydream.DEFAULTS, tower=dict(daydream.DEFAULTS["tower"], wake=False))
+    d = daydream.tower_drafter(cfg, httpx.MockTransport(handler))
+    asyncio.run(d("t", ["p"], "id1"))
+    asyncio.run(d.escalate("t", ["p"], "id1"))
+    assert "model_tier" not in sent[0] and sent[1]["model_tier"] == "large" and sent[1]["deadline_s"] == 150

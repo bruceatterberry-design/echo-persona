@@ -90,5 +90,9 @@ object Saved {
         e.apply()
     }
 
+    /** The menu the Mac last said this device shows (echolink/features.py); null until the Mac has said, then the old fixed menu is used. */
+    fun features(c: Context): List<String>? = prefs(c).getString("features", null)?.split(",")?.filter { it.isNotBlank() }
+    fun saveFeatures(c: Context, f: List<String>) = prefs(c).edit().putString("features", f.joinToString(",")).apply()
+
     fun forget(c: Context) = prefs(c).edit().clear().apply()
 }

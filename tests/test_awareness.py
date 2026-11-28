@@ -80,3 +80,20 @@ def test_a7_cycle_is_cheap():
         a.post(bid(f"r{i}", f"s{i % 6}", (i % 10) / 10))
     worst = max(a.cycle().ms for _ in range(200))
     assert worst < 1.0
+
+
+def test_a_fixated_item_is_held_out_for_the_full_hold_out_cycles():
+    """11-17 review: HOLD_OUT = 2 used to keep the item out for ONE cycle (the counter drops before the ranking)."""
+    from core import awareness as A
+    c = Clock(); a = Awareness(clock=c)
+    for i in range(6):
+        a.post(bid(f"r{i}", src=f"s{i}", s=0.9 - 0.1 * i))
+    for _ in range(12):
+        a.cycle()
+        if "r0" in a.held:
+            break
+    assert "r0" in a.held                                      # the strongest bid fixated and was put out
+    in_focus = []
+    for _ in range(A.HOLD_OUT + 1):
+        in_focus.append("r0" in a.cycle().focus)
+    assert in_focus[:A.HOLD_OUT] == [False] * A.HOLD_OUT       # out for the whole hold-out, not just one cycle

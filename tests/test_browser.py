@@ -1,3 +1,5 @@
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -8,31 +10,28 @@ from core.server import create_app
 from memory.store import MemoryStore
 
 SHORTCUTS = browser.load_shortcuts(ROOT / "config" / "browser.json")
-# the two-account example from the README: plain "YouTube" asks whose
-TWO_ACCOUNTS = [
-    {"say": "Sam's YouTube", "names": ["sam's youtube"], "url": "https://www.youtube.com/?authuser=sam@example.com"},
-    {"say": "Pat's YouTube", "names": ["pat's youtube", "your youtube"], "url": "https://www.youtube.com/?authuser=me@example.com"},
-    {"say": "YouTube", "names": ["youtube"], "ask": "Sam's YouTube or mine?",
-     "answers": {"sam's": "Sam's YouTube", "sam": "Sam's YouTube", "yours": "Pat's YouTube"}},
-]
 
 
-def opens(text, shortcuts=SHORTCUTS):
-    a = browser.parse(text, shortcuts)
+def opens(text):
+    a = browser.parse(text, SHORTCUTS)
     return a and (a.url if a.url is not None else a.script)
 
 
 @pytest.mark.parametrize("text,expect", [
+    ("Open the loved one's YouTube", "authuser=loved-one@example.com"),
+    ("hey echo, can you open up the owner's YouTube please", "authuser=owner@example.com"),
+    ("Pull up your YouTube.", "authuser=owner@example.com"),
     ("open the weather channel", "https://weather.com/"),
     ("Open Chrome and go to the Weather Channel", "https://weather.com/"),
     ("show me the weather", "https://weather.com/"),
-    ("hey echo, can you open up YouTube please", "https://www.youtube.com/"),
     ("open the voice studio", "scripts/open_studio.sh"),
+    ("Could you open the loved one's Google Drive folder?", "authuser=loved-one@example.com"),
     ("go to weather dot com slash maps", "https://weather.com/maps"),
-    ("open a chrome window to example dot org", "https://example.org"),
+    ("open a chrome window to kansas dot gov", "https://kansas.gov"),
     ("Open Chrome to https://www.example.org/page?x=1", "https://www.example.org/page?x=1"),
     ("echo, go to apple.com.", "https://apple.com"),
-    ("Hey Eko, open the weather.", "https://weather.com/"),
+    ("Hey echo, open Laura's YouTube.", "authuser=loved-one@example.com"),
+    ("Ecco, open Laurie's Google Drive", "authuser=loved-one@example.com"),
 ])
 def test_opens(text, expect):
     assert expect in (opens(text) or "")
@@ -52,20 +51,24 @@ def test_unsure_asks_instead_of_guessing():
         assert a.url is None and a.script is None and "address" in a.say
 
 
-def test_account_shortcuts_and_follow_up_question():
-    assert "sam@example.com" in opens("open Sam's YouTube", TWO_ACCOUNTS)
-    assert "me@example.com" in opens("pull up your YouTube.", TWO_ACCOUNTS)
-    a = browser.parse("open YouTube", TWO_ACCOUNTS)
-    assert a.url is None and "mine?" in a.say and a.answers
-    assert "sam@example.com" in browser.answer("Sam's", a.answers, TWO_ACCOUNTS).url
-    assert "me@example.com" in browser.answer("yours.", a.answers, TWO_ACCOUNTS).url
-    assert browser.answer("what time is it", a.answers, TWO_ACCOUNTS) is None
+def test_plain_youtube_asks_whose_then_follows_up():
+    a = browser.parse("open YouTube", SHORTCUTS)
+    assert a.url is None and "the loved one" in a.say and a.answers
+    assert "lorid" in browser.answer("the loved one's", a.answers, SHORTCUTS).url
+    assert "batts3786" in browser.answer("yours.", a.answers, SHORTCUTS).url
+    assert browser.answer("what time is it", a.answers, SHORTCUTS) is None
 
 
 def test_only_web_addresses():
     assert browser.spoken_url("file:///etc/passwd") is None
     assert browser.spoken_url("javascript:alert(1)") is None
     assert browser.spoken_url("hello there") is None
+
+
+def test_loved_one_folder_uses_ai_documents_when_known(tmp_path):
+    assert "my-drive" in browser.loved_one_ai_documents(tmp_path)
+    (tmp_path / "loved-one@example.com.json").write_text(json.dumps({"folder_id": "abc_123-X"}))
+    assert "/folders/abc_123-X?authuser=" in browser.loved_one_ai_documents(tmp_path)
 
 
 def test_scripts_stay_inside_echo():
@@ -82,27 +85,27 @@ def test_chat_opens_without_the_llm(tmp_path, monkeypatch):
         reply = ws.receive_json()
         assert reply["type"] == "reply" and reply["text"] == "Opening The Weather Channel."
         assert ws.receive_json()["state"] == "idle"
-    assert opened == ["https://weather.com/"]
+        ws.send_json({"text": "open YouTube"})
+        assert "the owner's YouTube?" in ws.receive_json()["text"]
+        ws.receive_json()
+        ws.send_json({"text": "the loved one's"})
+        assert ws.receive_json()["text"] == "Opening the loved one's YouTube."
+    assert opened[0] == "https://weather.com/" and "lorid" in opened[1]
 
 
 def test_play_on_youtube():
     from core import browser
     a = browser.parse_play("Hey Echo, open YouTube and play some Steely Dan.", None, [])
-    assert a.play == "steely dan" and a.url == "https://www.youtube.com/results?search_query=steely+dan"
+    assert a.play == "steely dan" and "search_query=steely+dan" in a.url and "batts3786" in a.url
     assert browser.parse_play("play some music by the Eagles", None, []).play == "the eagles"
     assert browser.parse_play("play Hotel California on YouTube", None, []).play == "hotel california"
     assert browser.parse_play("play some Steely Dan", None, ["steely dan"]).play == "steely dan"    # listed artist
     assert browser.parse_play("play some Steely Dan", None, []) is None                             # unknown: just talk
     assert browser.parse_play("could you play some blues", None, ["blues"]).play == "blues"        # listed genre
+    assert "lorid" in browser.parse_play("open the loved one's YouTube and play Clair de Lune", None, []).url
+    assert "lorid" in browser.parse_play("play Clair de Lune on YouTube", "loved_one", []).url
     for t in ("play a game with me", "open youtube", "can you play that again", "let's play cards"):
         assert browser.parse_play(t, None, []) is None, t
-
-
-def test_play_uses_the_configured_account(monkeypatch):
-    from core import browser
-    monkeypatch.setattr(browser, "LOVED_ONE_ACCOUNT", "sam@example.com")
-    assert "authuser=sam@example.com" in browser.parse_play("play Clair de Lune on YouTube", "loved_one", []).url
-    assert "authuser" not in browser.parse_play("play Clair de Lune on YouTube", "owner", []).url
 
 
 def test_play_opens_top_video(monkeypatch):
@@ -112,7 +115,7 @@ def test_play_opens_top_video(monkeypatch):
     monkeypatch.setattr(browser, "_SCREEN", [2560, 1080])
     monkeypatch.setattr(browser.subprocess, "run", lambda args, **k: opened.append(args[-1]))
     assert browser.run(browser.parse_play("play Steely Dan on YouTube", None, []))
-    assert opened == ["https://www.youtube.com/watch?v=aQnW-MxAU6U"]
+    assert opened == ["https://www.youtube.com/watch?v=aQnW-MxAU6U&authuser=owner@example.com"]
     monkeypatch.setattr(browser, "youtube_top", lambda q, r=False, *_: None)                    # lookup failed → search page
     browser.run(browser.parse_play("play Steely Dan on YouTube", None, []))
     assert "results?search_query=steely+dan" in opened[-1]

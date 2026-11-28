@@ -1,15 +1,15 @@
 #!/bin/zsh
 # Make (or refresh) an ENCRYPTED copy of everything that matters for Echo on another drive, to keep outside the house.
-#   ~/EchoPersona/scripts/offsite_backup.sh /Volumes/<YourDrive>
+#   ~/Echo/scripts/offsite_backup.sh /Volumes/<YourDrive>
 # Creates <drive>/Echo-Offsite.sparsebundle (AES-256, macOS's built-in disk images) the first time, asking you to
 # choose a password; later runs ask for that password and only copy what changed. Contents: original recordings and
 # photos (raw/, consent/), derived data, memories, personality, settings, background-service settings, and the code.
 # The password is never stored. Without it the copy cannot be opened, so write it down somewhere safe.
 set -e
 DEST="${1:?usage: offsite_backup.sh /Volumes/<drive>}"
-ROOT="${0:A:h:h}"; DATA="$(cd "${0:A:h:h}" && uv run python -c 'from core.config import load_config as l; c = l(); print(c.resolve(c.dataset_root))')"; IMG="$DEST/Echo-Offsite.sparsebundle"
+ROOT="${0:A:h:h}"; DATA="/Volumes/External storage/EchoPersona-Data"; IMG="$DEST/Echo-Offsite.sparsebundle"
 [[ -d "$DEST" && -w "$DEST" ]] || { echo "Can't write to $DEST"; exit 1; }
-[[ -d "$DATA" ]] || { echo "external SSD not connected: $DATA"; exit 1; }
+[[ -d "$DATA" ]] || { echo "Samsung SSD not connected: $DATA"; exit 1; }
 
 askpass() {   # BACKUP_PASSWORD is only for automated testing; normally you type it
   if [[ -n "$BACKUP_PASSWORD" ]]; then print -rn -- "$BACKUP_PASSWORD"; return; fi
@@ -32,13 +32,14 @@ trap 'hdiutil detach -quiet "$MNT" 2>/dev/null || true' EXIT
 
 echo "Copying to the encrypted off-site copy…"
 rsync -a --exclude 'incoming/' --exclude 'staging/' "$DATA/" "$MNT/EchoPersona-Data/"
-mkdir -p "$MNT/EchoPersona-Mac"
+mkdir -p "$MNT/Echo-Mac"
 SNAP=$(curl -s -X POST 127.0.0.1:8765/api/memory/backup | python3 -c "import json,sys; print(json.load(sys.stdin)['backup'])" 2>/dev/null || true)
-[[ -n "$SNAP" && -f "$SNAP" ]] && cp "$SNAP" "$MNT/EchoPersona-Mac/memory.sqlite" || sqlite3 "$ROOT/data/memory.sqlite" ".backup '$MNT/EchoPersona-Mac/memory.sqlite'"   # WAL mode: a plain cp would miss data
-rsync -a "$ROOT/data/personality/" "$MNT/EchoPersona-Mac/personality/"
-rsync -a "$ROOT/config/" "$MNT/EchoPersona-Mac/config/"
-mkdir -p "$MNT/EchoPersona-Mac/launchagents" && cp ~/Library/LaunchAgents/com.echopersona.*.plist "$MNT/EchoPersona-Mac/launchagents/"
-(cd "$ROOT" && git bundle create -q "$MNT/EchoPersona-Mac/echo-code.bundle" --all)
+[[ -n "$SNAP" && -f "$SNAP" ]] && cp "$SNAP" "$MNT/Echo-Mac/memory.sqlite" || sqlite3 "$ROOT/data/memory.sqlite" ".backup '$MNT/Echo-Mac/memory.sqlite'"   # WAL mode: a plain cp would miss data
+rsync -a "$ROOT/data/personality/" "$MNT/Echo-Mac/personality/"
+rsync -a "$ROOT/config/" "$MNT/Echo-Mac/config/"
+[[ -d "$ROOT/data/teacher" ]] && rsync -a --exclude 'google/' "$ROOT/data/teacher/" "$MNT/Echo-Mac/teacher/"   # the loved one's drafts + roster
+mkdir -p "$MNT/Echo-Mac/launchagents" && cp ~/Library/LaunchAgents/com.echopersona.*.plist "$MNT/Echo-Mac/launchagents/"
+(cd "$ROOT" && git bundle create -q "$MNT/Echo-Mac/echo-code.bundle" --all)
 cp "$ROOT/README.md" "$ROOT/docs/BACKUP_AND_RECOVERY.md" "$MNT/"
 
 # verify every original recording in the copy against its checksum

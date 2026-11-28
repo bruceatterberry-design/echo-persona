@@ -136,7 +136,7 @@ async function gpLoad() {
   if (!g.accounts.length) {
     line('Connect your Google Photos. Echo will only ever see the photos you pick yourself.');
     const b = document.createElement('button'); b.textContent = 'Connect Google Photos';
-    b.onclick = () => { window.open('/api/face/google/connect', '_blank'); line('Finish signing in in the new tab, then come back here.'); setTimeout(gpLoad, 15000); };
+    b.onclick = () => { window.open('/api/face/google/connect?hint=batts3786%40gmail.com', '_blank'); line('Finish signing in in the new tab, then come back here.'); setTimeout(gpLoad, 15000); };
     el.appendChild(b); return;
   }
   const row = document.createElement('div'); row.className = 'bar'; row.style.margin = '6px 0 0';

@@ -6,10 +6,14 @@ DuckDuckGo (no account, no cookies); nothing else does. Results are untrusted da
 """
 from __future__ import annotations
 
+import base64
+import html as html_mod
 import html.parser
+import json
 import re
 from dataclasses import dataclass
-from urllib.parse import parse_qs, quote_plus, urlsplit
+from pathlib import Path
+from urllib.parse import parse_qs, quote_plus, urlencode, urlsplit
 
 from core import web
 
@@ -88,9 +92,93 @@ def parse(html_src: str, limit: int = 6) -> list[Hit]:
     return out[:limit]
 
 
+CONFIG = Path(__file__).resolve().parent.parent / "config" / "search.json"
+last_provider = ""   # which engine answered last (for logs and the "where this came from" note)
+
+
+def _settings() -> dict:
+    cfg = {"providers": ["google", "duckduckgo", "bing"], "google_key": "", "google_cx": ""}
+    try:
+        cfg.update(json.loads(CONFIG.read_text()))
+    except (OSError, ValueError):
+        pass
+    return cfg
+
+
+def unwrap_bing(href: str) -> str | None:
+    """Bing's /ck/a?...&u=a1<base64 of the real address> -> the real address (http/https only)."""
+    href = html_mod.unescape(href)
+    p = urlsplit(href)
+    if (p.hostname or "").endswith("bing.com"):
+        u = (parse_qs(p.query).get("u") or [""])[0]
+        if not u.startswith("a1"):
+            return None
+        try:
+            href = base64.urlsafe_b64decode(u[2:] + "=" * (-len(u[2:]) % 4)).decode()
+        except (ValueError, UnicodeError):
+            return None
+        p = urlsplit(href)
+    return href if p.scheme in ("http", "https") and p.hostname and not (p.hostname or "").endswith("bing.com") else None
+
+
+def parse_bing(html_src: str, limit: int = 6) -> list[Hit]:
+    out, seen = [], set()
+    for m in re.finditer(r'<li class="b_algo".*?</li>', html_src, re.S):
+        blk = m.group(0)
+        a = re.search(r'<h2[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>(.*?)</a>', blk, re.S)
+        if not a:
+            continue
+        url = unwrap_bing(a.group(1))
+        if not url or url in seen:
+            continue
+        seen.add(url)
+        para = re.search(r'<p[^>]*>(.*?)</p>', blk, re.S)
+        strip = lambda x: _clean(html_mod.unescape(re.sub(r"<[^>]+>", " ", x)))
+        out.append(Hit(strip(a.group(2)), url, strip(para.group(1)) if para else ""))
+    return out[:limit]
+
+
+def _google(query: str, limit: int, cfg: dict) -> list[Hit]:
+    """Google's own Programmable Search (Custom Search JSON API): needs an API key and a search-engine id in config/search.json."""
+    if not (cfg.get("google_key") and cfg.get("google_cx")):
+        return []
+    f = web.fetch("https://www.googleapis.com/customsearch/v1?" + urlencode({"key": cfg["google_key"], "cx": cfg["google_cx"],
+                  "q": query, "num": min(limit, 10)}), max_bytes=1024 * 1024, allowed={"application/json"})
+    return [Hit(_clean(i.get("title", "")), i["link"], _clean(i.get("snippet", "")))
+            for i in json.loads(f.text).get("items", []) if str(i.get("link", "")).startswith(("http://", "https://"))][:limit]
+
+
+def _ddg(query: str, limit: int) -> list[Hit]:
+    f = web.fetch(ENDPOINT + quote_plus(query), max_bytes=2 * 1024 * 1024, allowed=web.TEXT_TYPES)
+    return parse(f.text, limit)
+
+
+def _bing(query: str, limit: int) -> list[Hit]:
+    f = web.fetch("https://www.bing.com/search?setlang=en&cc=us&q=" + quote_plus(query), max_bytes=2 * 1024 * 1024, allowed=web.TEXT_TYPES)
+    return parse_bing(f.text, limit)
+
+
 def search(query: str, limit: int = 6) -> list[Hit]:
+    """Try each engine in turn (config/search.json "providers"); the first one with results wins. A blip on one engine
+    (the 2026-11-15 failure: DuckDuckGo timed out and the loved one got nothing) no longer ends the search."""
+    global last_provider
     query = _clean(query)[:300]
     if not query:
         return []
-    f = web.fetch(ENDPOINT + quote_plus(query), max_bytes=2 * 1024 * 1024, allowed=web.TEXT_TYPES)
-    return parse(f.text, limit)
+    cfg = _settings()
+    errors = []
+    for name in cfg["providers"]:
+        for attempt in range(2 if name == "duckduckgo" else 1):
+            try:
+                hits = (_google(query, limit, cfg) if name == "google" else _ddg(query, limit) if name == "duckduckgo"
+                        else _bing(query, limit) if name == "bing" else [])
+            except (web.FetchError, web.UnsafeAddress, ValueError, KeyError) as e:
+                errors.append(f"{name}: {type(e).__name__}")
+                continue
+            if hits:
+                last_provider = name
+                return hits
+            break
+    if errors and len(errors) >= len(cfg["providers"]):
+        raise web.FetchError("none of the search engines answered (" + ", ".join(errors) + ")")
+    return []

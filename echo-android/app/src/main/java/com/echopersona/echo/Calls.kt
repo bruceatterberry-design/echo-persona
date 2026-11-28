@@ -106,6 +106,18 @@ object Phonebook {
         cache = out.sortedBy { it.name.lowercase() }
     }
 
+    private var watching = false
+    /** 11-14: contacts were read once at launch, so a contact added later (a second "Robert") was invisible and the
+     *  first Robert was called without asking. Now any change in the phone's contacts re-reads them. */
+    fun watch(c: Context) {
+        if (watching) return; watching = true
+        val app = c.applicationContext
+        app.contentResolver.registerContentObserver(ContactsContract.Contacts.CONTENT_URI, true,
+            object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+                override fun onChange(selfChange: Boolean) { Thread { try { load(app) } catch (e: Exception) {} }.start() }
+            })
+    }
+
     fun load(c: Context): List<Contact> {
         val names = mutableMapOf<Long, Pair<String, Boolean>>()
         c.contentResolver.query(ContactsContract.Contacts.CONTENT_URI, arrayOf(ContactsContract.Contacts._ID,
@@ -144,7 +156,7 @@ object Phonebook {
     }
 
     /** Who is meant: exact full or first name first; else a name that SOUNDS the same (speech-to-text writes
-     *  "Sammie" for the loved one, "Dannie" for Danny). Several matches → the card asks which one. */
+     *  "Laurie" for the loved one, "Rickie" for Riley). Several matches → the card asks which one. */
     fun find(name: String, contacts: List<Contact> = cache): List<Contact> {
         val n = name.trim().lowercase().trimEnd(',', ':', '.', '\'')
         if (n.isBlank()) return emptyList()
@@ -164,7 +176,7 @@ object Phonebook {
     }
 
     /** The go-between: what Echo heard, scored against every contact (whole name, first, last, sound-alikes), so a
-     *  misheard or misspelled name ("Sammie Smyth") still finds the right person. A clear winner, or the few that
+     *  misheard or misspelled name ("the loved one ") still finds the right person. A clear winner, or the few that
      *  are close (the card then asks which one). */
     fun bestMatch(heard: String, contacts: List<Contact> = cache): List<Contact> {
         val h = heard.lowercase().replace(Regex("[^a-z' -]"), " ").split(Regex("\\s+")).filter { it.isNotBlank() }
@@ -221,8 +233,8 @@ object Phonebook {
         return d[b.length]
     }
 
-    /** Name alignment: what speech-to-text wrote, with names spelled the way they are in the contacts ("Danny Ruis"
-     *  → "Danny Ruiz", "Sammie" → "the loved one" after text/call/to). Only capitalised words, so ordinary words are never
+    /** Name alignment: what speech-to-text wrote, with names spelled the way they are in the contacts ("Riley Ortez"
+     *  → "Riley Ortiz", "Laurie" → "the loved one" after text/call/to). Only capitalised words, so ordinary words are never
      *  changed; a full name (first + last both sound right) wins over a single word. */
     fun align(text: String, contacts: List<Contact> = cache): String {
         if (contacts.isEmpty() || text.isBlank()) return text
@@ -253,8 +265,8 @@ object Phonebook {
     }
 
     // What Echo calls someone when he greets them (same rules as echolink/names.py on the Mac):
-    // the owner's loved one → the loved one, Neighbor Jo Miller → Jo, Terry (cell) → Terry, Dr. Alex Grant → Dr. Grant,
-    // Aunt May → Aunt May, VZ Roadside Assistance / Apple Inc. → "" (a business: no name).
+    // the owner's loved one → the loved one, Neighbor Katie Beck → Katie, Donna (cell) → Donna, Dr. Sam Patel → Dr. Patel,
+    // Aunt Kay → Aunt Kay, VZ Roadside Assistance / Apple Inc. → "" (a business: no name).
     private val TITLES = setOf("dr", "mr", "mrs", "ms", "miss", "mx", "pastor", "rev", "reverend", "father", "fr", "coach",
         "officer", "judge", "sister", "brother", "professor", "prof", "deacon", "sgt", "captain", "capt")
     private val ABBR = setOf("dr", "mr", "mrs", "ms", "mx", "rev", "fr", "prof", "sgt", "capt")
@@ -292,7 +304,7 @@ object Phonebook {
         return body.replaceFirst(Regex("^(Hello|Hey|Hi)(?: [^,]{1,40})?,"), if (g.isBlank()) "Hello," else "Hello $g,")
     }
 
-    /** The text, with a misheard name ("Hi Sammie") written the way the contact spells it. */
+    /** The text, with a misheard name ("Hi Laurie") written the way the contact spells it. */
     fun fixName(body: String, heard: String, c: Contact): String {
         val h = heard.trim().split(" ").first(); val real = greetName(c.name).ifBlank { return body }
         if (h.isBlank() || h.equals(real, true)) return body
@@ -336,7 +348,7 @@ object Phonebook {
         return null
     }
 
-    /** Anywhere in the sentence: "could you look up the loved one and send her a text saying …", "find Danny in my contacts". */
+    /** Anywhere in the sentence: "could you look up the loved one and send her a text saying …", "find Riley in my contacts". */
     fun parseAnywhere(text: String, contacts: List<Contact>): PhoneAction? {
         val t = text.trim().trimEnd('.', '!').replace(Regex("^(?:hey |ok |okay )?echo[,]?\\s+", RegexOption.IGNORE_CASE), "")
             .replace(Regex("^(?:please |can you |could you |would you |will you )+", RegexOption.IGNORE_CASE), "")
@@ -357,9 +369,9 @@ object Phonebook {
         return PhoneAction(kind, hits, hits.singleOrNull()?.let { fixName(body, heard, it) } ?: body, heard)
     }
 
-    /** "call the loved one", "video call Joe", "text the loved one I'm on my way", "send a text to Joe saying …" → what to confirm. */
+    /** "call the loved one", "video call Mike", "text the loved one I'm on my way", "send a text to Mike saying …" → what to confirm. */
     fun parse(text: String, contacts: List<Contact>): PhoneAction? {
-        // Echo makes the call himself: "call Danny and introduce yourself", "have Echo call the loved one and ask her …"
+        // Echo makes the call himself: "call Riley and introduce yourself", "have Echo call the loved one and ask her …"
         if (CALLW.containsMatchIn(text) && ECHO_CALLS.containsMatchIn(text) && !QUESTION.containsMatchIn(text.trim())) {
             named(text, contacts)?.let { (_, hits) -> return PhoneAction("echocall", hits, text.trim()) }
         }

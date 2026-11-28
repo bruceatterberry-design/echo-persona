@@ -265,17 +265,17 @@ class Trainer:
     def _brief(self, row: sqlite3.Row) -> str:
         tries = json.loads(row["attempts"])
         said = ("(Nobody spoke: " + row["input"].strip("()") + ")") if row["speaker"] == SELF else row["input"]
-        out = (f"THE OWNER SAID: {said}\nECHO REPLIED: {row['reply']}\nTHE OWNER'S NOTE ON WHAT WAS WRONG: "
+        out = (f"OWNER SAID: {said}\nECHO REPLIED: {row['reply']}\nOWNER'S NOTE ON WHAT WAS WRONG: "
                f"{row['note'] or '(none)'}")
         for k, a in enumerate(tries, 1):
             out += (f"\n\nATTEMPT {k}: {a['kind']} change: {a['change']}\nECHO'S NEW REPLY: {a.get('new_reply', '')}\n"
-                    f"THE OWNER STILL SAID WRONG: {a.get('note') or '(no note)'}")
+                    f"OWNER STILL SAID WRONG: {a.get('note') or '(no note)'}")
         return out
 
     def _diagnose(self, eid: int) -> Step:
         row = self._entry(eid)
         prompt = (ABOUT_ECHO + "\n\nECHO'S CURRENT INSTRUCTIONS AND LESSONS:\n" + self.instructions()[:12000] +
-                  "\n\nTHE REPLY THE OWNER MARKED WRONG:\n" + self._brief(row) +
+                  "\n\nTHE REPLY OWNER MARKED WRONG:\n" + self._brief(row) +
                   "\n\nSay briefly what went wrong (diagnosis, 1-2 plain sentences the owner will hear spoken) and give 2 or 3 "
                   "different fixes. Each option: a short title, kind (lesson or code), the exact change (for a lesson, "
                   "the exact rule text), and why it should work. If earlier attempts failed, don't repeat them.")
@@ -297,7 +297,7 @@ class Trainer:
     def _evaluate(self, eid: int, opt: dict) -> Step:
         row = self._entry(eid)
         prompt = (ABOUT_ECHO + "\n\nECHO'S CURRENT INSTRUCTIONS AND LESSONS:\n" + self.instructions()[:12000] +
-                  "\n\nTHE PROBLEM:\n" + self._brief(row) + "\n\nTHE FIX THE OWNER CHOSE (" + opt["kind"] + "): " +
+                  "\n\nTHE PROBLEM:\n" + self._brief(row) + "\n\nTHE FIX OWNER CHOSE (" + opt["kind"] + "): " +
                   opt["change"] + "\n\nEvaluate this fix honestly: will it fix this reply, could it break other "
                   "conversations (especially everyday talk with the loved one), and does it conflict with any current instruction? "
                   "Give final_change: for a lesson, the exact final rule text (first person, under 400 characters); for "

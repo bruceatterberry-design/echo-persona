@@ -4,7 +4,7 @@ Sends a realistic sequence of daydream_activity events (simulated: true) through
 the tower's Dream Observatory can show a daydream as it happens, and (with --request) one real daydream_request so
 the tower's model drafts two harmless parts.
 
-    ~/EchoPersona/.venv/bin/python scripts/daydream_simulate.py [--seconds 40] [--request] [--stop]
+    ~/Echo/.venv/bin/python scripts/daydream_simulate.py [--seconds 40] [--request] [--stop]
 --stop ends with "stopped" (as if the owner said "wake up") instead of "done".
 """
 from __future__ import annotations

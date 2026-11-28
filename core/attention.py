@@ -34,8 +34,9 @@ class Attention:
     # ---- graph ----
     def _signature(self) -> tuple:
         db = self.store.db
-        return (db.execute("SELECT count(*), coalesce(max(id),0) FROM memories WHERE hidden IS NULL").fetchone(),
-                db.execute("SELECT count(*), coalesce(max(rowid),0) FROM relations").fetchone(),
+        # 11-17 review: count and highest id alone missed an edit to a relation's weight or status, and a memory edited in place. Those now change the signature too.
+        return (db.execute("SELECT count(*), coalesce(max(id),0), coalesce(max(updated),0) FROM memories WHERE hidden IS NULL").fetchone(),
+                db.execute("SELECT count(*), coalesce(max(rowid),0), round(coalesce(sum(weight),0), 6), coalesce(sum(status != 'confirmed'),0) FROM relations").fetchone(),
                 db.execute("SELECT count(*) FROM entities").fetchone())
 
     def build(self) -> None:

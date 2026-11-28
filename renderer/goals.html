@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What I'm keeping in mind — Echo</title>
+<style>
+  :root { --bg: #07090c; --panel: #0e1217; --line: #1c232c; --text: #d9e1e8; --dim: #7c8894;
+          --accent: #7fb8d6; --good: #8fcfa8; --warn: #c9a86a; --err: #d97b7b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.55 -apple-system, "SF Pro Text", system-ui, sans-serif; }
+  header { padding: 16px 24px; border-bottom: 1px solid var(--line); }
+  header h1 { margin: 0; font-weight: 300; letter-spacing: .3em; font-size: 16px; }
+  main { max-width: 760px; margin: 0 auto; padding: 20px 16px 60px; display: grid; gap: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
+  h2 { font-weight: 400; font-size: 13px; letter-spacing: .16em; text-transform: uppercase; color: var(--accent); margin: 0 0 10px; }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .row:last-child { border-bottom: 0; }
+  .hint { color: var(--dim); font-size: 13px; }
+  .tag { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--warn); margin-right: 8px; }
+  .tag.project { color: var(--good); }
+  button { background: transparent; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; cursor: pointer; margin-left: 6px; }
+  button:hover { border-color: var(--accent); }
+  button.del:hover { border-color: var(--err); color: var(--err); }
+  .acts { white-space: nowrap; }
+</style>
+</head>
+<body>
+<header><h1>WHAT I'M KEEPING IN MIND</h1></header>
+<main>
+  <div class="card"><p class="hint" id="intro">Things someone told me that are still open: something they're waiting to hear, or a project they're in the middle of.
+  I may ask about one gently, once a day at most, when the moment is quiet. Close one when it's finished, or delete it and I forget it.</p></div>
+  <div class="card"><h2>Still open</h2><div id="open"><p class="hint">Loading…</p></div></div>
+  <div class="card"><h2>Recently closed</h2><div id="closed"><p class="hint">Nothing yet.</p></div></div>
+</main>
+<script>
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const when = t => t ? new Date(t * 1000).toLocaleString([], {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'}) : '';
+async function act(path, method) { await fetch(path, {method}); load(); }
+function row(g, open) {
+  const due = g.due ? ` · due ${when(g.due)}` : '';
+  return `<div class="row"><div><span class="tag ${esc(g.kind)}">${esc(g.kind)}</span>${esc(g.phrase)}
+    <div class="hint">${esc(g.who)} · told ${when(g.created)}${due}${g.prompts ? ' · asked ' + g.prompts + '×' : ''}</div></div>
+    <div class="acts">${open ? `<button onclick="act('/api/goals/${g.id}/close','POST')">Done</button>` : `<span class="hint">${esc(g.status)}</span>`}
+    <button class="del" onclick="act('/api/goals/${g.id}','DELETE')">Delete</button></div></div>`;
+}
+async function load() {
+  let d;
+  try { d = await (await fetch('/api/goals')).json(); } catch (e) { document.getElementById('open').innerHTML = '<p class="hint">Can\'t reach Echo.</p>'; return; }
+  if (!d.on) { document.getElementById('open').innerHTML = '<p class="hint">This feature is switched off.</p>'; return; }
+  const o = d.goals.filter(g => g.status === 'open'), c = d.goals.filter(g => g.status !== 'open');
+  document.getElementById('open').innerHTML = o.length ? o.map(g => row(g, true)).join('') : '<p class="hint">Nothing open right now.</p>';
+  document.getElementById('closed').innerHTML = c.length ? c.map(g => row(g, false)).join('') : '<p class="hint">Nothing yet.</p>';
+}
+load(); setInterval(load, 15000);
+</script>
+</body>
+</html>

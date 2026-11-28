@@ -1,6 +1,6 @@
 """End-to-end process test with the Synthetic Dreams collection, in a throwaway sandbox.
 
-    cd ~/EchoPersona/dream_bridge && .venv/bin/python scripts/process_test.py
+    cd ~/Echo-dream/dream_bridge && .venv/bin/python scripts/process_test.py
 
 Runs the REAL Mac bridge code (pairing, sealed messages, receipt, dream reader, approval, Echo's lesson cap) against a
 stand-in "dream machine" that follows BRIDGE_PROTOCOL.md rev d. Uses temporary folders and a copy-free fake Echo:
@@ -97,7 +97,7 @@ async def main() -> int:
     step(2, "Pair the Mac bridge with the stand-in dream machine (4-digit code, commit-then-reveal)")
     tower = FakeTower()
     b = service.Bridge(transport=httpx.MockTransport(tower.handler))
-    b.disc.towers[TOWER_ID] = {"device_id": TOWER_ID, "name": "stand-in dream machine", "ip": "192.168.1.50",
+    b.disc.towers[TOWER_ID] = {"device_id": TOWER_ID, "name": "stand-in dream machine", "ip": "192.168.0.10",
                                "port": 47801, "proto": 1, "pairing_open": True, "paired_with": None, "seen": time.time()}
     s = await b.pair_start()
     r = await b.pair_confirm()
@@ -152,7 +152,7 @@ async def main() -> int:
     expect(reader.decide(f"ins-{INSIGHTS[4][0]}", False)["status"] == "rejected", "the owner can say no")
 
     step(7, "Nothing private or real was touched")
-    expect(not store.STATE_DIR.samefile(Path.home() / "EchoPersona" / "data" / "dream-bridge") if (Path.home() / "EchoPersona" / "data" / "dream-bridge").exists() else True,
+    expect(not store.STATE_DIR.samefile(Path.home() / "Echo" / "data" / "dream-bridge") if (Path.home() / "Echo" / "data" / "dream-bridge").exists() else True,
            f"sandbox only: {tmp}")
     expect(not any(m["task_type"] == "memory_batch" for m in tower.received), "no memory batch was sent")
 

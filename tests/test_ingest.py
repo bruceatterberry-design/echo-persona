@@ -60,3 +60,37 @@ def test_studio_stats_count_phone_voice(ds):
     ing.process_all(ds, FakeSTT("x"))
     st = Studio(ds).stats()
     assert st["takes"] == 1 and "calm-01" in st["kept_prompt_ids"]
+
+
+def test_failed_takes_are_retried_and_finished_ones_are_not_repeated(ds):
+    """11-17 review (item 12): done.json used to be written even when takes failed, so a failed recording was skipped forever."""
+    sid = "20261101-090000"
+    calls = {"n": 0}
+    class Flaky(FakeSTT):
+        def transcribe_sync(self, audio, *a, **k):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise RuntimeError("the speech model hiccuped")
+            return super().transcribe_sync(audio, *a, **k)
+    r1 = ing.process_session(ds, sid, Flaky())
+    assert r1["errors"] and r1.get("retry") and sid in ing.pending(ds)                         # not "done": it will be offered again
+    done = ds / "derived" / "phone" / ing.VERSION / sid
+    first_ok = sorted(p.name for p in (done / "takes").glob("*.ok"))
+    r2 = ing.process_session(ds, sid, FakeSTT())
+    assert not r2["errors"] and (done / "done.json").exists() and sid not in ing.pending(ds)
+    assert len(list((done / "takes").glob("*.ok"))) == 3                                       # every kept take finished
+    assert r2["voice"] + r2["videos"] + r2["photos"] == 3 - len(first_ok)                      # finished takes were skipped on the retry
+    ex = ds / "derived" / "personality" / "examples-v1.jsonl"
+    if ex.exists():
+        srcs = [json.loads(x)["source"] for x in ex.read_text().splitlines()]
+        assert len(srcs) == len(set(srcs))                                                     # no example appended twice
+
+
+def test_a_session_that_keeps_failing_is_given_up_not_retried_forever(ds):
+    sid = "20261101-090000"
+    class Broken(FakeSTT):
+        def transcribe_sync(self, *a, **k):
+            raise RuntimeError("always")
+    for _ in range(ing.MAX_TRIES):
+        r = ing.process_session(ds, sid, Broken())
+    assert r.get("gave_up") and sid not in ing.pending(ds)

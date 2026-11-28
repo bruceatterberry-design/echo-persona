@@ -28,7 +28,7 @@
 </style>
 </head>
 <body>
-<header><h1>ECHO STATUS</h1><div><span class="hint" id="when"></span> · <a href="/">← Back to Echo</a></div></header>
+<header><h1>SWEETIE STATUS</h1><div><span class="hint" id="when"></span> · <a href="/">← Back to Echo</a></div></header>
 <main id="m"><div class="card wide">Checking…</div></main>
 <script>
 const $ = id => document.getElementById(id);
@@ -41,7 +41,7 @@ function card(title, rows, wide) {
 const age = a => a.days === null ? 'never' : a.days < 1 ? `today (${a.at.slice(11)})` : `${a.days} days ago`;
 const ageCls = (a, limit) => a.days === null || a.days > limit ? 'warn' : 'ok';
 async function load() {
-  let r; try { r = await (await fetch('/api/status')).json(); } catch { $('m').innerHTML = '<div class="card wide bad">Echo Persona Core isn’t answering. Restart the Mac, or see TROUBLESHOOTING.md.</div>'; return; }
+  let r; try { r = await (await fetch('/api/status')).json(); } catch { $('m').innerHTML = '<div class="card wide bad">Echo Core isn’t answering. Restart the Mac, or see TROUBLESHOOTING.md.</div>'; return; }
   $('when').textContent = 'checked ' + r.generated.slice(11);
   const m = $('m'); m.innerHTML = '';
   const top = el('div', 'card wide');
@@ -56,7 +56,7 @@ async function load() {
   m.appendChild(card('This Mac', [
     ['Free memory', x.memory_free_pct + '%', x.memory_free_pct < 10 ? 'bad' : x.memory_free_pct < 20 ? 'warn' : 'ok'],
     ['Swap in use', x.swap_used_gb + ' GB'], ['Internal drive free', x.internal_free_gb + ' GB', x.internal_free_gb < 15 ? 'warn' : 'ok'],
-    ['external SSD', x.ssd_connected ? `connected, ${x.ssd_free_gb} GB free` : 'NOT connected', x.ssd_connected ? 'ok' : 'bad'],
+    ['Samsung SSD', x.ssd_connected ? `connected, ${x.ssd_free_gb} GB free` : 'NOT connected', x.ssd_connected ? 'ok' : 'bad'],
     ['SSD encrypted', x.ssd_encrypted === null ? '—' : x.ssd_encrypted ? 'yes' : 'no', x.ssd_encrypted ? 'ok' : 'warn'],
     ['Mac disk encrypted (FileVault)', x.filevault ? 'yes' : 'no', x.filevault ? 'ok' : 'warn']]));
   const d = r.data;
@@ -90,15 +90,15 @@ async function load() {
   p.appendChild(el('pre', '', r.speed.recent_problems.length ? r.speed.recent_problems.join('\n') : 'None.'));
   m.appendChild(p);
 }
-const JOBS = [['personality', 'Personality updates', 'sends your own recorded words'],
-  ['condense', 'Personality summary', 'sends the traits you approved'],
-  ['summaries', 'Conversation notes', 'sends conversations: only with the OK of the people you talk with'],
-  ['daydream', 'Daydream helper', 'sends only the task you give a daydream']];
+const JOBS = [['personality', 'Personality updates', 'sends the owner’s own recorded words'],
+  ['condense', 'Personality summary', 'sends the owner’s approved traits'],
+  ['summaries', 'Conversation notes', 'sends conversations with the loved one: only with her OK'],
+  ['daydream', 'Daydream helper', 'sends only the task the owner gives a daydream']];
 async function setClaude(body) {
   await fetch('/api/claude', {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}); load();
 }
 function claudeCard(c) {
-  const k = el('div', 'card wide'); k.appendChild(el('h2', '', 'Claude helper (your Claude account, optional)'));
+  const k = el('div', 'card wide'); k.appendChild(el('h2', '', 'Claude helper (the owner’s Claude account, optional)'));
   k.appendChild(el('div', 'hint', 'Does slow background jobs faster. Live replies always stay on this Mac. If it’s off, logged out, '
     + 'over the daily limit or offline, Echo simply does the job here. Student information is never sent.'));
   const box = (on, label, note, fn) => { const r = el('label', 'row'); const i = el('input'); i.type = 'checkbox'; i.checked = on;

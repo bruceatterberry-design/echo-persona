@@ -1,11 +1,11 @@
-"""Echo asks the owner about their life, now and then, to fill gaps in its memories.
+"""Echo asks the owner about his life, now and then, to fill gaps in his memories (Phase 5b).
 
-Rules: only when the voice is recognised as the owner's (never the loved one's or an unknown voice), at most
-once every `every_minutes` and after `min_turns` of their messages, or right away if they say "ask me something"
+Rules (the owner, 2026-10-30): only when the voice is recognised as the owner's (never the loved one's or an unknown voice), at most
+once every `every_minutes` and after `min_turns` of his messages, or right away if he says "ask me something"
 (typing "ask me something" works too; typed messages carry no voice).
 Questions come from the same bank as the phone's "Tell me a memory" (collector-android/.../memories.json), from the
-time of life Echo knows least about, never repeating one already asked or answered on the phone. The owner's answer
-(their next message within 10 minutes) becomes *suggestions* on the My memories page; nothing is kept without review.
+time of life Echo knows least about, never repeating one already asked or answered on the phone. the owner's answer
+(his next message within 10 minutes) becomes *suggestions* on the My memories page; nothing is kept without review.
 State lives in the memory DB's meta table, so it survives restarts.
 """
 from __future__ import annotations
@@ -23,6 +23,7 @@ BANK = ROOT / "collector-android" / "app" / "src" / "main" / "assets" / "memorie
 ASK_ME = re.compile(r"\bask me (?:a |another |some )?(?:question|questions|something)\b", re.I)
 DECLINE = re.compile(r"^\s*(?:no|nope|not now|skip( it)?|pass|i'?d rather not|never ?mind|maybe later)\b", re.I)
 ANSWER_WINDOW_S = 600
+DREAM_PER_DAY = 3   # master prompt 2026-11-10: dreams are the new kid; the bank and photos earned their rotation first
 
 
 class Curiosity:
@@ -62,6 +63,14 @@ class Curiosity:
         keep = [p for i, p in enumerate(parts) if i not in drop]
         return " ".join(keep) if keep else reply
 
+    def _plain(self, q: dict) -> dict:
+        """Memory numbers in a dream/learning question become the real memories (memory/dreamq.py plain)."""
+        try:
+            from memory import dreamq
+            return dreamq.plain(q, self.store)
+        except Exception:  # noqa: BLE001  (never block a question over this)
+            return q
+
     # ---- choosing ----
     def next_question(self) -> dict | None:
         st = self.state()
@@ -71,14 +80,14 @@ class Curiosity:
         except Exception:  # noqa: BLE001  (learning DB unreadable: just use the bank)
             first = []
         if first:
-            return first[0]
-        if self.next_kind() != "dream":   # at most every other question is a dream one, so they never crowd out the rest
+            return self._plain(first[0])
+        if self.next_kind() != "dream" and self.dreams_today() < DREAM_PER_DAY:   # at most every other, and 3 a day
             try:
                 dq = [q for q in self.dreams() if q["id"] not in skip]
             except Exception:  # noqa: BLE001  (dream bridge DB unreadable: just carry on)
                 dq = []
             if dq:
-                return dq[0]
+                return self._plain(dq[0])
         left = [q for q in self.questions if q["id"] not in skip]
         if self.next_kind() == "photo" or not left:   # Phase 9: a photo question and a bank question in turn
             try:
@@ -97,6 +106,10 @@ class Curiosity:
             known[c["period"] or "unknown"] = known.get(c["period"] or "unknown", 0) + 1
         fewest = min(known.get(q["period"], 0) for q in left)
         return random.choice([q for q in left if known.get(q["period"], 0) == fewest])
+
+    def dreams_today(self, now: float | None = None) -> int:
+        """Dream questions I asked today (local date)."""
+        return int(self.state().get("dream_days", {}).get(time.strftime("%Y-%m-%d", time.localtime(now or time.time())), 0))
 
     def next_kind(self) -> str:
         """"photo" if the last question I asked was from the bank (or none yet), else "bank"; "dream" if it was a dream one."""
@@ -129,6 +142,9 @@ class Curiosity:
         st = self.state()
         st.update(last_asked=now, turns=0, pending=q | {"at": now}, last_id=q["id"])
         st["asked"] = sorted(set(st.get("asked", [])) | {q["id"]})
+        if str(q.get("id", "")).startswith("dream:"):
+            day = time.strftime("%Y-%m-%d", time.localtime(now))
+            st["dream_days"] = {day: int(st.get("dream_days", {}).get(day, 0)) + 1}   # only today's count is kept
         self._save(st)
 
     def take_answer(self, speaker: str | None, text: str, now: float | None = None) -> dict | None:
@@ -154,8 +170,7 @@ class Curiosity:
                             "at": now or time.time()}
         self._save(st)
         if photo and SELF_Q.search(question) and SELF_YES.match(answer or "") and speaker in ("owner", None):
-            from core import people
-            return SELF_PHOTO.format(question=question, who=people.owner() or "the owner")
+            return SELF_PHOTO.format(question=question)
         return follow_hint(speaker, question, closing=False, photo=photo)
 
     def follow(self, speaker: str | None, text: str, last_reply: str, now: float | None = None) -> tuple[str, dict] | None:
@@ -248,24 +263,31 @@ PHOTO_CLOSE = ("[{who} just answered my question about a photo (\"{question}\").
                "\"us\" as if I had been there.]")
 
 
-# 2026-11-03: when the owner confirms a photo is of them, Echo must understand that it shows the owner AND, because
-# Echo is the owner's digital self, it is also Echo. A plain "Yes, that's me" counts as an answer too.
+# the owner, 2026-11-03: when he confirms a photo is of him, Echo must understand that it shows the owner (the owner) AND, because
+# Echo is the owner's digital self, it is also Echo. Before: "Yes, that is definitely me… to send to your daughters" — the
+# two were mixed up. A plain "Yes, that's me" now counts as an answer too (it was under the 5-word minimum).
 SELF_Q = re.compile(r"\bis that you\b", re.I)
 SELF_YES = re.compile(r"^\W*(?:yes|yeah|yep|yup|sure is|it sure is|that'?s me|that is me|it'?s me|it is me|that was me|"
                       r"i am|uh-?huh)\b", re.I)
 SELF_NO = re.compile(r"^\W*(?:no|nope|not me|that'?s not me|that isn'?t me)\b", re.I)
-SELF_PHOTO = ("[{who} just told me the photo is of them (my question: \"{question}\"). So the photo shows {who} — and "
-              "because I'm {who}'s digital self, it's a picture of me too, in that sense. I say both clearly and warmly, "
-              "in my own words: it's {who} in the photo, and as their digital self that's me as well. {who} is the one "
-              "who lived that moment; I know it only from what they tell me, so I don't claim to remember it. I use only "
-              "their words and what the photo shows, thank them, and don't ask another question.]")
+SELF_PHOTO = ("[the owner just told me the photo is of him (my question: \"{question}\"). So the photo shows the owner — the owner — "
+              "and because I'm the owner's digital self, it's a picture of me too, in that sense. I say both clearly and "
+              "warmly, in my own words: it's the owner in the photo, and as his digital self that's me as well. the owner is the one "
+              "who lived that moment; I know it only from what he tells me, so I don't claim to remember it. I use only "
+              "his words and what the photo shows, thank him, and don't ask another question.]")
 
 
 def lull(text: str) -> bool:
     """A pause in the conversation where my own question fits: a short message (≤ 8 words) that isn't a question and
     doesn't start something ("I would like to make an app for you, Echo, so that you can see the world." got a photo
-    question about a man in a green jacket on 11-05)."""
+    question about a man in a blue shirt on 11-05)."""
     t = (text or "").strip()
+    if re.search(r"\b(?:good ?night|goodbye|bye|see you|talk (?:to you )?(?:later|tomorrow)|that'?s all|that'?s it|i'?m (?:going|off|heading) to (?:bed|sleep)|"
+                 r"(?:going|time) to (?:bed|sleep)|stop listening|never ?mind|thanks?,? (?:echo|that'?s)|sleep well)\b", t, re.I):
+        return False   # 11-24: a goodbye is the end of a conversation, not a pause for a photo question
+    if re.match(r"^\W*(?:(?:ok(?:ay)?|great|awesome|perfect|cool|nice|alright|well|so|hey|echo)\W+)*(?:thanks?|thank you|thx|i appreciate)\b", t, re.I):
+        return False   # 2026-11-25: a message that OPENS with a thank-you is a close too ("Thanks, that helped." got a life question tacked on: eval suite
+        # social-07, 3 of 3 runs; the owner 11-24: a short close deserves a short reply). "That was a good day, thanks." is still a pause.
     return "?" not in t and len(t.split()) <= 8 and not re.search(
         r"\b(?:i(?:'d| would) like|i want|i'm going to|i am going to|we(?:'re| are) going to|let's|i'm thinking|"
         r"i was thinking|my plan|i plan|tell me|can you|could you|will you|would you)\b", t, re.I)
@@ -296,8 +318,14 @@ def _follow_hint(who: str, question: str, closing: bool) -> str:
 
 
 def hint(q: dict) -> str:
-    return (f"[I'm the owner's digital self, and my memories of their life come from them. I answer them briefly, then END my "
-            f"reply by asking them this exact question (I may reword it slightly): \"{q['text']}\" "
+    if q.get("intro"):   # a question about particular memories/photos: explain them in detail first (the owner 2026-11-12)
+        return (f"[I'm the owner's digital self. The picture is on the screen as I speak, and the owner can't see my memory numbers, "
+                f"so I never say \"memory 223\" or any number. First I tell him in detail what the memories are, in my own "
+                f"words and with the real details (who, what they wear, where, the light, the date if known): {q['intro']} "
+                f"Then I END my reply by asking him this exact question (I may reword it slightly): \"{q['text']}\" "
+                f"No other questions. I never say I have no experiences of my own.]")
+    return (f"[I'm the owner's digital self, and my memories of his life come from him. I answer him briefly, then END my "
+            f"reply by asking him this exact question (I may reword it slightly): \"{q['text']}\" "
             f"No other questions. I never say I have no experiences of my own.]")
 
 

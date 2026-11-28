@@ -57,7 +57,7 @@ def test_health_reports_stt(tmp_path):
     assert app(tmp_path, FakeSTT()).get("/health").json()["stt"]["backend"] == "fake"
 
 
-def test_tts_proxy_reports_service_down(tmp_path):
+def test_tts_proxy_reports_service_down(tmp_path, monkeypatch):
     cfg = PersonaConfig()
     cfg.voice.tts_url = "http://127.0.0.1:9"  # nothing listens here
     c = TestClient(create_app(cfg, EchoBackend(), MemoryStore(tmp_path / "m.sqlite"), FakeSTT()))
@@ -80,3 +80,12 @@ def test_make_stt_choice():
     assert make_stt("whisper", "m", "en").name == "mlx-whisper"
     p = make_stt("parakeet", "m", "en")
     assert p.name == "parakeet" and p.fallback().name == "mlx-whisper"
+
+
+def test_when_the_voice_service_is_down_the_answer_is_a_503_and_never_silence_or_a_crash(tmp_path):
+    """There is one voice (Vui, tts_vui/): with it down, speech requests say so (503) and the listener reports it."""
+    cfg = PersonaConfig()
+    cfg.voice.tts_url = "http://127.0.0.1:9"
+    c = TestClient(create_app(cfg, EchoBackend(), MemoryStore(tmp_path / "m.sqlite"), FakeSTT()))
+    assert c.post("/api/tts", json={"text": "hello", "channel": "tablet", "user": "owner"}).status_code == 503
+    assert c.post("/api/tts/stream", json={"text": "hello", "channel": "call"}).status_code == 503

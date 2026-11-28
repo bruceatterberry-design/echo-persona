@@ -8,9 +8,7 @@ from pathlib import Path
 
 import httpx
 
-from echolink import home as _home
-
-HOME = _home.load()   # config/home.json (your town and its coordinates)
+HOME = {"name": "Riverside, KY", "lat": 36.5043, "lon": -88.8742, "tz": "America/Chicago"}
 CODES = {0: "Clear", 1: "Mostly clear", 2: "Partly cloudy", 3: "Cloudy", 45: "Fog", 48: "Freezing fog", 51: "Light drizzle",
          53: "Drizzle", 55: "Heavy drizzle", 61: "Light rain", 63: "Rain", 65: "Heavy rain", 66: "Freezing rain",
          67: "Freezing rain", 71: "Light snow", 73: "Snow", 75: "Heavy snow", 77: "Snow grains", 80: "Showers",
@@ -19,15 +17,25 @@ CODES = {0: "Clear", 1: "Mostly clear", 2: "Partly cloudy", 3: "Cloudy", 45: "Fo
 _cache: dict = {}
 
 
-def weather(http=None) -> dict:
+from core.noaa import compass as _compass  # noqa: E402  (one copy of the wind-direction words)
+
+
+def weather(http=None, with_alerts: bool = True) -> dict:
     """Now, the next 12 hours and 5 days for home (Open-Meteo: free, no key, nothing about the owner is sent)."""
     if _cache.get("w") and time.time() - _cache["w"][0] < 600:
-        return _cache["w"][1]
+        out = dict(_cache["w"][1])
+        if with_alerts:
+            try:   # the forecast may be 10 minutes old; warnings are checked fresh
+                from core import alerts
+                out["alerts"] = alerts.active()
+            except Exception:  # noqa: BLE001
+                out["alerts"] = None
+        return out
     http = http or httpx.Client(timeout=15)
     r = http.get("https://api.open-meteo.com/v1/forecast", params={
         "latitude": HOME["lat"], "longitude": HOME["lon"], "timezone": HOME["tz"],
         "temperature_unit": "fahrenheit", "wind_speed_unit": "mph", "precipitation_unit": "inch", "forecast_days": 5,
-        "current": "temperature_2m,apparent_temperature,weather_code,wind_speed_10m,relative_humidity_2m",
+        "current": "temperature_2m,apparent_temperature,weather_code,wind_speed_10m,wind_direction_10m,relative_humidity_2m",
         "hourly": "temperature_2m,weather_code,precipitation_probability",
         "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"})
     r.raise_for_status()
@@ -37,6 +45,7 @@ def weather(http=None) -> dict:
     out = {"place": HOME["name"],
            "now": {"temp": round(cur["temperature_2m"]), "feels": round(cur["apparent_temperature"]),
                    "sky": CODES.get(cur["weather_code"], "—"), "wind": round(cur["wind_speed_10m"]),
+                   "wind_from": _compass(cur.get("wind_direction_10m")),
                    "humidity": cur["relative_humidity_2m"]},
            "hours": [{"time": time.strftime("%-I %p", time.strptime(hr["time"][i], "%Y-%m-%dT%H:%M")),
                       "temp": round(hr["temperature_2m"][i]), "sky": CODES.get(hr["weather_code"][i], "—"),
@@ -45,6 +54,14 @@ def weather(http=None) -> dict:
                      "lo": round(dy["temperature_2m_min"][i]), "sky": CODES.get(dy["weather_code"][i], "—"),
                      "rain": dy["precipitation_probability_max"][i]} for i, d in enumerate(dy["time"])]}
     _cache["w"] = (time.time(), out)
+    if not with_alerts:
+        return out
+    out = dict(out)
+    try:   # official warnings first; a failure here never hides the forecast
+        from core import alerts
+        out["alerts"] = alerts.active()
+    except Exception:  # noqa: BLE001
+        out["alerts"] = None   # None = couldn't check (the pane says so); [] = checked, none
     return out
 
 

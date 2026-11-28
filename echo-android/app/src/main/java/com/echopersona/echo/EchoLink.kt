@@ -55,7 +55,7 @@ fun pinnedClient(trust: PinTrust, readSeconds: Long = 30): OkHttpClient {
         .sslSocketFactory(ssl.socketFactory, trust)
         .hostnameVerifier { _, _ -> true }               // the pin is the trust, at any address
         .connectTimeout(4, TimeUnit.SECONDS).readTimeout(readSeconds, TimeUnit.SECONDS)
-        .pingInterval(15, TimeUnit.SECONDS)               // heartbeat on the conversation
+        .pingInterval(6, TimeUnit.SECONDS)               // heartbeat on the conversation (11-12: 6 s, was 15, so a dead link after a hotspot hop is noticed in about 12 s)
         .build()
 }
 
@@ -106,6 +106,8 @@ enum class Conn { CONNECTING, CONNECTED, RECONNECTING, OFFLINE, REMOVED }
 class EchoLink(private val ctx: Context, var linked: Linked) {
     val state = MutableStateFlow(Conn.CONNECTING)
     val route = MutableStateFlow("")               // "home Wi-Fi" or "Tailscale", shown on the status screen
+    /** Which features this person's device shows, decided on the Mac per person and per device (null = not told yet). */
+    val features = MutableStateFlow<List<String>?>(Saved.features(ctx))
     val events = MutableSharedFlow<JSONObject>(extraBufferCapacity = 256)
     val lastConnected = MutableStateFlow(0L)
     @Volatile var discovered: String? = null        // host from network discovery, if any
@@ -121,7 +123,9 @@ class EchoLink(private val ctx: Context, var linked: Linked) {
     private val netCb = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) { kick.trySend(Unit) }
         override fun onLost(network: Network) { kick.trySend(Unit) }
-        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) { }
+        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {       // a hotspot becomes usable a moment after it is 'available': try again then, unless already connected
+            if (state.value != Conn.CONNECTED && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) kick.trySend(Unit)
+        }
     }
 
     fun start() {
@@ -201,11 +205,16 @@ class EchoLink(private val ctx: Context, var linked: Linked) {
                 try {
                     signIn(r.first)
                     base = r.first; route.value = r.second
+                    try {      // the Mac says which features this device shows; remembered for when it is offline
+                        val me = http.getJson("${r.first}/v1/me", session)
+                        me.optJSONArray("features")?.let { a -> jsonList(a).also { features.value = it; Saved.saveFeatures(ctx, it) } }
+                    } catch (_: Exception) { }
                     val closed = Channel<Int>(1)
                     ws = http.newWebSocket(Request.Builder().url(r.first.replace("https://", "wss://") + "/v1/ws")
                         .header("Authorization", "Bearer $session").build(), object : WebSocketListener() {
                         override fun onOpen(webSocket: WebSocket, response: Response) {
                             state.value = Conn.CONNECTED; lastConnected.value = System.currentTimeMillis()
+                            scope.launch { delay(1500); if (state.value == Conn.CONNECTED) warmVoice() }
                         }
                         override fun onMessage(webSocket: WebSocket, text: String) {
                             try { events.tryEmit(JSONObject(text)) } catch (_: Exception) {}
@@ -223,7 +232,7 @@ class EchoLink(private val ctx: Context, var linked: Linked) {
             }
             state.value = Conn.OFFLINE.takeIf { r == null && lastConnected.value == 0L } ?: Conn.RECONNECTING
             select<Unit> { kick.onReceive { }; scope.async { delay(wait) }.onAwait { } }
-            wait = (wait * 2).coerceAtMost(15000L)
+            wait = (wait * 2).coerceAtMost(4000L)       // 11-12: was 15 s; a hotspot hop should not leave him waiting
         }
     }
 
@@ -235,7 +244,11 @@ class EchoLink(private val ctx: Context, var linked: Linked) {
     } catch (e: Exception) { null }
 
     /** Same as [tts] but not started yet, so the caller can cancel it (interrupting Echo also stops the Mac's voice). */
-    fun ttsCall(text: String): okhttp3.Call = http.newCall(Request.Builder().url("$base/v1/tts")
+    // 11-12: speech gets its own connection pool, so a kept-open, already-handshaken connection is always ready for the next sentence
+    private val voiceHttp: OkHttpClient by lazy { http.newBuilder().connectionPool(okhttp3.ConnectionPool(3, 5, TimeUnit.MINUTES)).build() }
+    /** 1. Warm the voice: one throwaway word, sent once per connection when Echo is quiet, wakes the Mac's voice engine and opens the connection (nothing is played or saved). */
+    fun warmVoice() { scope.launch(Dispatchers.IO) { try { voiceHttp.newCall(Request.Builder().url("$base/v1/tts").header("Authorization", "Bearer $session").post(JSONObject().put("text", "Okay.").toString().toRequestBody(JSON)).build()).execute().use { it.body?.bytes() } } catch (_: Exception) { } } }
+    fun ttsCall(text: String): okhttp3.Call = voiceHttp.newCall(Request.Builder().url("$base/v1/tts")
         .header("Authorization", "Bearer $session").post(JSONObject().put("text", text).toString().toRequestBody(JSON)).build())
 
     fun stt(wav: ByteArray): String? = try {
@@ -248,6 +261,13 @@ class EchoLink(private val ctx: Context, var linked: Linked) {
         http.newCall(Request.Builder().url("$base/v1/stt").header("Authorization", "Bearer $session")
             .post(wav.toRequestBody("audio/wav".toMediaType())).build()).execute()
             .use { if (it.isSuccessful) JSONObject(it.body!!.string()).let { j -> j.optString("text") to j.optString("speaker", "unknown") } else null }
+    } catch (e: Exception) { null }
+
+    /** A follow-up turn in a conversation (same rules as the Mac): noise is dropped on the Mac, and `end` is true when he asked to stop. */
+    fun sttConvo(wav: ByteArray): Triple<String, String, Boolean>? = try {
+        http.newCall(Request.Builder().url("$base/v1/stt?mode=conversation").header("Authorization", "Bearer $session")
+            .post(wav.toRequestBody("audio/wav".toMediaType())).build()).execute()
+            .use { if (it.isSuccessful) JSONObject(it.body!!.string()).let { j -> Triple(j.optString("text"), j.optString("speaker", "unknown"), j.optBoolean("end")) } else null }
     } catch (e: Exception) { null }
 
     fun face(expr: String): ByteArray? = try {

@@ -14,9 +14,10 @@ from tests.test_daydream import on, until
 CLAUDE_DRAFT = "Set aside two hundred and fifty dollars every month and you will reach the goal by next summer easily."
 
 
-def res(answer, vote_issues=(), revised=False):
+def res(answer, vote_issues=(), revised=False, checker="used"):
     r = daydream.Result(task="How do we save $3,000?", answer=answer, ok=True, parts=["p"], id="dd-" + str(abs(hash(answer)) % 10**8))
     r.drafts = {"claude": [CLAUDE_DRAFT], "tower": ["tower text"]}
+    r.helpers = {"checker": checker}   # 11-17: only an answer a working final check passed is trained on
     r.final_issues = list(vote_issues)
     r.revised = revised
     return r
@@ -53,11 +54,18 @@ def test_selection_rules(tmp_path, kw, include, why):
     assert row["include"] is include and why in row["reason"]
 
 
-def test_left_over_mistake_blocks_unless_revised(tmp_path):
+def test_left_over_mistake_blocks_and_a_revision_is_not_trusted(tmp_path):
+    """11-17 review: the rewrite after a failed check is never re-checked, so it is NOT counted clean (it used to be)."""
     ex = tr.Examples(tmp_path / "e.sqlite")
     bad = [{"kind": "mistake", "note": "maths"}]
     assert not ex.consider(res("I'd say eight months.", bad), card(), 0.8)["include"]
-    assert ex.consider(res("I'd say twelve months.", bad, revised=True), card(), 0.8)["include"]
+    assert not ex.consider(res("I'd say twelve months.", bad, revised=True), card(), 0.8)["include"]
+
+
+def test_unchecked_answer_is_not_trained_on(tmp_path):
+    ex = tr.Examples(tmp_path / "e.sqlite")
+    for c in ("failed", "unavailable", "working"):
+        assert not ex.consider(res("I'd put $250 aside each month; summer-ish, by my math " + c, checker=c), card(), 0.8)["include"]
 
 
 def test_vote_later_changes_the_decision(tmp_path):
@@ -155,3 +163,38 @@ def test_socket_undo_switches_back_and_restarts(tmp_path, monkeypatch):
         ws.send_json({"text": "undo training"})
         assert "qwen3.5:9b-q4_K_M" in until(ws, "reply")["text"]
     assert restarted == [1]
+
+
+def test_export_leaves_out_examples_that_contain_a_frozen_test_task(tmp_path):
+    """Phase 6 held-out validation: the gate's fixed test tasks never end up in the training examples."""
+    s = tr.Examples(tmp_path / "e.sqlite")
+    with s.db:
+        for i, text in enumerate(["Please work out how much flour I need for ten people if four people need 300 grams", "What should I plant near tomatoes in a small bed?"]):
+            s.db.execute("INSERT INTO examples(at,daydream_id,kind,input,output,personality,accuracy,vote,claude_overlap,issues_left,include,reason) "
+                         "VALUES (?,?,?,?,?,?,?,?,?,?,1,'ok')", (i, f"d{i}", "x", text, "answer", 1.0, 1.0, None, 0, 0))
+    info = s.export(tmp_path / "out", "sys", frozen=["how much flour do I need for ten people if four people need 300 grams"])
+    assert info["held_out_removed"] == 1 and info["train"] + info["valid"] == 1
+    assert "tomatoes" in (tmp_path / "out" / "train.jsonl").read_text() + (tmp_path / "out" / "valid.jsonl").read_text()
+    assert s.export(tmp_path / "out2", "sys")["held_out_removed"] == 0                      # no frozen list: behaves exactly as before
+
+
+def test_margin_makes_a_one_item_gain_not_enough():
+    cand = CURRENT | {"daydream_set": CURRENT["daydream_set"] + 0.04}
+    assert tr.gate(CURRENT, cand, margin=0.0)[0] is True            # the original rule: any gain
+    ok, why = tr.gate(CURRENT, cand, margin=0.10)
+    assert ok is False and "margin" in " ".join(why)
+    assert tr.gate(CURRENT, CURRENT | {"daydream_set": CURRENT["daydream_set"] + 0.15}, margin=0.10)[0] is True
+
+
+def test_not_comparable_night_never_switches():
+    ok, why = tr.gate(CURRENT, CURRENT | {"reasoning": 1.0, "not_comparable": True}, margin=0.0)
+    assert ok is False and "not comparable" in why[0]
+
+
+def test_margin_defaults_to_zero_without_a_config_file(monkeypatch, tmp_path):
+    monkeypatch.setattr(tr, "ROOT", tmp_path)
+    assert tr.min_gain() == 0.0
+    (tmp_path / "config").mkdir(); (tmp_path / "config" / "daydream_gate.json").write_text('{"min_gain": 0.1}')
+    assert tr.min_gain() == 0.1
+    (tmp_path / "config" / "daydream_gate.json").write_text('{"min_gain": 7}')
+    assert tr.min_gain() == 0.0                                      # nonsense is ignored

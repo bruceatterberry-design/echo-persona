@@ -30,7 +30,7 @@ def echo(tmp_path, monkeypatch):
     root = tmp_path / "Echo"
     (root / "data").mkdir(parents=True)
     (root / "config").mkdir()
-    monkeypatch.setattr(store, "ECHO_DIR", root)
+    monkeypatch.setattr(store, "SWEETIE", root)
     monkeypatch.setattr(store, "STATE_DIR", tmp_path / "state")
     monkeypatch.setenv("DREAM_BRIDGE_DATA", str(tmp_path / "dream"))
     monkeypatch.setattr(service.asyncio, "sleep", _nosleep)

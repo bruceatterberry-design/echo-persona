@@ -1,7 +1,7 @@
 """Pre-render Echo's face pieces from one approved photo with LivePortrait's retargeting controls.
 
 Runs in LivePortrait's own environment:
-  PYTORCH_ENABLE_MPS_FALLBACK=1 animate/.venv/bin/python face/render_face.py calibrate|atlas|atlas5 <photo> <out_dir>  (or scripts/build_face.sh)
+  PYTORCH_ENABLE_MPS_FALLBACK=1 ~/Echo/animate/.venv/bin/python face/render_face.py calibrate|atlas <photo> <out_dir>
 
 calibrate: a labelled contact sheet of test settings (to choose values).
 atlas:     every expression x mouth level x eye state as JPEG frames + atlas.json for the window.
@@ -14,7 +14,7 @@ import time
 import types
 from pathlib import Path
 
-ANIMATE = Path(__file__).resolve().parents[1] / "animate"
+ANIMATE = Path.home() / "Echo" / "animate"
 sys.path.insert(0, str(ANIMATE))
 
 # LivePortrait's retargeting lives in its web-UI module, which imports gradio. Echo doesn't install gradio,
@@ -50,8 +50,8 @@ EXPRESSIONS = {
 }
 
 
-# Mouth positions, chosen from calibration sheets on The owner's photo.
-# v4 (The owner: v3 looked like gritted teeth, "not relaxed and casual"): speech is driven by the JAW. Four jaw heights
+# Mouth positions, chosen from calibration sheets on the owner's photo.
+# v4 (the owner: v3 looked like gritted teeth, "not relaxed and casual"): speech is driven by the JAW. Four jaw heights
 # ("lip" ratio) per lip style, so the teeth part and close smoothly; lips only add rounding or a slight spread.
 # No lip-tightening (lip_variation_three) except a soft closure for m/b/p. "pout" is unused: it skews the lips sideways.
 JAW = [0.06, 0.12, 0.19, 0.27]
@@ -148,7 +148,7 @@ def sheet(r: Renderer, out: Path, spec: Path, name: str):
     cv2.imwrite(str(out / name), np.vstack(rows), [cv2.IMWRITE_JPEG_QUALITY, 85])
 
 
-# Head positions (degrees). The owner asked for natural head movement; small angles look natural and keep the background intact.
+# Head positions (degrees). the owner asked for natural head movement; small angles look natural and keep the background intact.
 POSES = {
     "C": {},                                          # straight ahead
     "L": {"input_head_yaw_variation": -4.0},          # turned slightly (talking + idle)

@@ -9,7 +9,7 @@ Chosen 2026-10-27 after a test on 110 of the owner's recordings: same accuracy a
 error rate each) and ~7× faster (0.13 s vs 0.94 s per clip); wake phrases 8/8 in the owner's cloned voice.
   POST /transcribe   body: 16 kHz mono float32 PCM (little-endian)  -> {"text": "..."}
   GET  /health                                                       -> {"ok": bool, "model": ...}
-Binds to 127.0.0.1 only. Echo Persona Core falls back to Whisper if this service is unavailable.
+Binds to 127.0.0.1 only. Echo Core falls back to Whisper if this service is unavailable.
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-os.environ.setdefault("HF_HOME", str(Path(__file__).resolve().parents[1] / "models" / "hf"))
+os.environ.setdefault("HF_HOME", str(Path.home() / "Echo" / "models" / "hf"))
 os.environ.setdefault("HF_HUB_OFFLINE", "1")
 os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
 

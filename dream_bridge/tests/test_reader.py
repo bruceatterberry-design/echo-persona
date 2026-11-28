@@ -27,6 +27,8 @@ async def _manual(tower):
 
 
 def _prop(pid, refs, quotes, kind="association", change="Link two fishing trips"):
+    if not quotes and refs and refs[0].startswith("memory:"):      # 11-17: every proposal now needs a real quotation; these samples quote the memory they cite
+        quotes = [(refs[0], f"fishing trip number {refs[0].split(':')[1]}")]
     return {"proposal_id": pid, "kind": kind, "proposed_change": change, "reason": "same lake",
             "supporting_refs": refs, "evidence": [{"ref": r, "quote": q} for r, q in quotes], "confidence": 0.6,
             "consequences": "Echo connects them", "scores": {k: 0.5 for k in reader.WEIGHTS}}
@@ -52,7 +54,7 @@ async def test_reader_checks_and_queues_without_touching_echo(echo):
         _prop("hidden", ["memory:102"], []),
         _prop("private", ["memory:101"], []),
         _prop("synthetic", ["synthetic:syn-0001:m1"], []),
-        _prop("self", ["memory:7"], [], kind="personality", change="Be more playful"),
+        _prop("self", ["memory:7"], [("memory:7", "fishing trip number 7")], kind="personality", change="Enjoys telling fishing trip stories"),
     ]
     msg, ack = _send_dream(c, tower, props)
     assert ack["payload"]["receipt"]["dream_id"] == "dream-r1"
@@ -77,7 +79,7 @@ async def test_decide_and_history(echo):
     c = TestClient(service.lan_app(b))
     _send_dream(c, tower, [_prop("p1", ["memory:5"], [])])
     await read()
-    ctl = TestClient(service.control_app(b))
+    ctl = TestClient(service.control_app(b), headers={"x-bridge-token": store.control_token()})
     assert ctl.post("/dreams/p1/approve", params={"note": "nice"}).json()["status"] == "approved"
     assert ctl.post("/dreams/p1/reject").status_code == 409                # already decided
     h = reader.db().execute("SELECT action, by FROM history WHERE proposal_id='p1'").fetchall()
@@ -103,7 +105,7 @@ async def test_results_wait_if_tower_is_away(echo):
 async def test_conversation_pause_and_resume(echo, monkeypatch):
     tower = FakeTower()
     b = await _paired(tower)
-    ctl = TestClient(service.control_app(b))
+    ctl = TestClient(service.control_app(b), headers={"x-bridge-token": store.control_token()})
     assert ctl.post("/conversation/ping").json()["new_conversation"] is True
     calls = {"n": 0}
 
@@ -245,7 +247,7 @@ async def test_approved_association_becomes_links_in_echo(echo, monkeypatch):
     b, read = await _manual(tower)
     c = TestClient(service.lan_app(b))
     _send_dream(c, tower, [_prop("a3", ["memory:5", "memory:6", "memory:7"], [("memory:5", "fishing trip number 5")]),
-                           _prop("a1", ["memory:8"], [])])
+                           _prop("a1", ["memory:8"], [("memory:8", "fishing trip number 8")])])
     await read()
     assert reader.decide("a3", True)["status"] == "applied"
     assert [(u, j["a"], j["b"]) for u, j in sent] == [("memory/dream_link", 5, 6), ("memory/dream_link", 6, 7)]
@@ -285,3 +287,107 @@ def test_ratio_rules_are_errors_from_ten_records(echo, tmp_path):
     r = synthetic.check(p)
     assert not r["ok"] and any("flawed records" in e for e in r["errors"])
     assert synthetic.check(EXAMPLE)["ok"]                               # 2 records: only a warning
+
+
+# ---- 11-17 outside review, second batch: items 5, 6, 7, 10 ----
+def test_check_needs_real_evidence_tied_to_the_supporting_references(echo):
+    e = reader.Echo()
+    ok = {"kind": "association", "proposed_change": "Link two fishing trips", "supporting_refs": ["memory:5"], "evidence": [{"ref": "memory:5", "quote": "fishing trip number 5"}]}
+    assert reader.check(ok, e) == []
+    assert any("no evidence" in x for x in reader.check({**ok, "evidence": []}, e))                                   # used to pass
+    assert any("no real quotation" in x for x in reader.check({**ok, "evidence": [{"ref": "memory:5", "quote": ""}]}, e))   # an empty quote used to pass
+    assert any("not one of the supporting" in x for x in reader.check({**ok, "evidence": [{"ref": "memory:6", "quote": "fishing trip number 6"}]}, e))
+    assert any("not an object" in x for x in reader.check({**ok, "evidence": ["just a string"]}, e))                 # used to crash
+    many = {**ok, "supporting_refs": [f"memory:{i}" for i in range(5, 5 + 60)]}
+    assert any("too many supporting" in x for x in reader.check(many, e))                                            # used to check only the first 50
+    unrelated = {**ok, "proposed_change": "the loved one prefers winter holidays abroad"}
+    assert any("share no words" in x for x in reader.check(unrelated, e))                                            # a real quote on an unrelated claim
+    assert reader.check({**ok, "kind": "question", "evidence": []}, e) == []                                         # open questions need no quotation
+    assert reader.check("not a dict", e) == ["not a proposal"]
+
+
+async def test_one_malformed_inbox_file_no_longer_blocks_the_others(echo):
+    tower = FakeTower()
+    b, read = await _manual(tower)
+    c = TestClient(service.lan_app(b))
+    inbox = store.dirs()["inbox"]
+    (inbox / "000-bad.json").write_text("{ this is not json")
+    (inbox / "001-bad.json").write_text("[1, 2, 3]")
+    _send_dream(c, tower, [_prop("ok1", ["memory:5"], [])])
+    await read()
+    assert reader.db().execute("SELECT status FROM proposals WHERE proposal_id='ok1'").fetchone()[0] == "pending"      # the good dream was still read
+    assert sorted(p.name for p in (inbox / "quarantine").glob("*.json")) == ["000-bad.json", "001-bad.json"]
+    assert not list(inbox.glob("000-bad.json"))                                                                       # and the bad ones will not be retried forever
+
+
+async def test_control_service_refuses_browsers_and_needs_the_token_for_dangerous_calls(echo):
+    tower = FakeTower()
+    b, _ = await _manual(tower)
+    app = service.control_app(b)
+    anon = TestClient(app)
+    assert anon.get("/status").status_code == 200                                              # status stays open to programs on this Mac
+    for method, path in [("post", "/export/enable"), ("post", "/export/send"), ("post", "/unpair"), ("get", "/dreams"), ("post", "/dreams/x/approve"),
+                         ("post", "/links/1/2/remove"), ("post", "/pair/start")]:
+        assert getattr(anon, method)(path).status_code == 401, path                           # no token: refused before anything runs
+    tok = {"x-bridge-token": store.control_token()}
+    assert anon.get("/dreams", headers=tok).status_code == 200
+    # a web page: the browser adds Origin / Sec-Fetch-Site, even for a plain cross-site POST, and even if it somehow had the token
+    for bad in ({"origin": "https://evil.example"}, {"sec-fetch-site": "cross-site"}, {"origin": "http://127.0.0.1:47803"}):
+        assert anon.post("/export/send", headers={**tok, **bad}).status_code == 403
+        assert anon.get("/status", headers=bad).status_code == 403
+    assert anon.post("/export/send", headers={"x-bridge-token": "wrong"}).status_code == 401
+
+
+async def test_lan_body_limit_counts_bytes_as_they_arrive(echo, monkeypatch):
+    tower = FakeTower()
+    b, _ = await _manual(tower)
+    c = TestClient(service.lan_app(b))
+    monkeypatch.setattr(service, "MAX_BODY", 1000)
+    def gen():                                                                                 # no Content-Length: the old check never ran
+        for _ in range(50):
+            yield b"x" * 100
+    assert c.post("/v1/msg", content=gen()).status_code == 413
+    assert c.post("/v1/msg", content=b"{}", headers={"content-length": "abc"}).status_code == 400
+
+
+def test_envelope_payload_is_bounded():
+    import pytest
+    from pydantic import ValidationError as VE
+    deep = cur = {}
+    for _ in range(20):
+        cur["a"] = {}; cur = cur["a"]
+    with pytest.raises(VE):
+        envelope.make("dream_result", deep)
+    with pytest.raises(VE):
+        envelope.make("dream_result", {"k": list(range(5000))})
+    envelope.make("dream_result", {"dream_id": "d", "proposals": [{"a": 1}]})
+
+
+async def test_apply_is_safe_to_retry_after_a_lost_answer_and_resumes_links(echo, monkeypatch):
+    tower = FakeTower()
+    b, read = await _manual(tower)
+    c = TestClient(service.lan_app(b))
+    _send_dream(c, tower, [_prop("ins", ["memory:5"], []), _prop("lk", ["memory:5", "memory:6", "memory:7"], [("memory:5", "fishing trip number 5")])])
+    await read()
+    import httpx
+    # insight: Echo already has it (the first answer was lost) -> 422 "already a lesson" is success, not a stuck proposal
+    con = reader.db(); con.execute("UPDATE proposals SET kind='insight' WHERE proposal_id='ins'"); con.commit(); con.close()
+    class R:
+        def __init__(self, code, text=""): self.status_code, self.text = code, text
+        def json(self): return {}
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: R(422, '{"detail":"that insight is already a lesson"}'))
+    assert reader.decide("ins", True)["status"] == "applied"
+    # links: the second request fails; the first is remembered; the retry only makes the missing one
+    calls = []
+    def post(url, json=None, **k):
+        calls.append((json["a"], json["b"]))
+        return R(500, "boom") if (len(calls) == 2 and calls.count((json["a"], json["b"])) == 1 and json["a"] == 6) else R(200)
+    monkeypatch.setattr(httpx, "post", post)
+    with pytest.raises(RuntimeError):
+        reader.decide("lk", True)
+    assert reader.db().execute("SELECT status FROM proposals WHERE proposal_id='lk'").fetchone()[0] == "pending"
+    assert [r[0] for r in reader.db().execute("SELECT step FROM apply_steps WHERE proposal_id='lk'")] == ["link:5-6"]
+    calls.clear()
+    monkeypatch.setattr(httpx, "post", lambda url, json=None, **k: (calls.append((json["a"], json["b"])), R(200))[1])
+    assert reader.decide("lk", True)["status"] == "applied"
+    assert calls == [(6, 7)]                                                                # link 5-6 was NOT made again

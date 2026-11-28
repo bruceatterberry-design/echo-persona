@@ -16,6 +16,7 @@ Measures (all from records Echo already keeps):
   lessons         Train Echo lessons followed? per-lesson verdicts (core/development.py) (conversation log)
   notes           how often each one-time note / module fires (core/executive.py)      (turn records)
   questions       answer rate for the questions Echo asks (life + photo)               (curiosity state)
+  precision       mean source precision and corrections per 100 turns (Orion stage 2)    (turn records, ECHO_FEELING)
   memory_health   database integrity, memory counts, suggestions waiting               (memory DB) — always on
 """
 from __future__ import annotations
@@ -30,8 +31,9 @@ DEFAULTS = {
     "enabled": True,
     "every_hours": 24,
     "window_days": 7,
-    "min": {"first_word_replies": 50, "first_word_days": 3, "notes_turns": 100, "questions_asked": 10},
-    "watch": {"first_word_p90_ratio": 1.3, "first_word_p90_min_ms": 1000, "answer_rate_below": 0.3},
+    "min": {"first_word_replies": 50, "first_word_days": 3, "notes_turns": 100, "questions_asked": 10, "precision_turns": 50},
+    "watch": {"first_word_p90_ratio": 1.3, "first_word_p90_min_ms": 1000, "answer_rate_below": 0.3, "precision_drop": 0.1,
+              "corrections_ratio": 2.0},
 }
 
 
@@ -77,6 +79,20 @@ def notes(records: list[dict], s: dict) -> tuple[dict, dict | None]:
         for m, v in e["modules"].items():
             mods[m] = mods.get(m, 0) + (v == "fired")
     return have, {m: round(n / len(ex), 3) for m, n in sorted(mods.items())}
+
+
+def precision(records: list[dict], s: dict) -> tuple[dict, dict | None]:
+    """Orion Stage 2: how far the five sources are trusted, and how often Echo is corrected (needs ECHO_FEELING on or shadow)."""
+    fe = [r["dialogue"] for r in records if isinstance(r.get("dialogue"), dict) and isinstance(r["dialogue"].get("feeling"), dict)
+          and isinstance(r["dialogue"]["feeling"].get("precision"), dict)]
+    have = {"turns": len(fe), "need": f"{s['min']['precision_turns']} turns"}
+    if len(fe) < s["min"]["precision_turns"]:
+        return have, None
+    means = [statistics.mean(v[0] for v in d["feeling"]["precision"].values()) for d in fe]
+    corr = sum(any(i.get("type") == "correction" for i in d.get("intents", [])) for d in fe)
+    last = fe[-1]["feeling"]["precision"]
+    return have, {"mean_precision": round(statistics.mean(means), 3), "corrections_per_100": round(100 * corr / len(fe), 1),
+                  "sources": {k: v[0] for k, v in last.items()}, "n": len(fe)}
 
 
 def lessons(report: dict, s: dict) -> tuple[dict, dict | None]:
@@ -136,6 +152,12 @@ def compare(metric: str, base: dict, now: dict, s: dict) -> list[str]:
             b = base.get(m)
             if b is not None and ((b >= 0.05 and r < b / 3) or (r >= 0.05 and r > max(b, 0.01) * 3)):
                 why.append(f"{m} fires {r:.0%} of turns vs {b:.0%} at baseline")
+    elif metric == "precision":
+        if now["mean_precision"] < base["mean_precision"] - w["precision_drop"]:
+            why.append(f"sources trusted less: mean precision {now['mean_precision']} vs {base['mean_precision']} at baseline")
+        if now["corrections_per_100"] >= max(base["corrections_per_100"], 1.0) * w["corrections_ratio"] and \
+                now["corrections_per_100"] - base["corrections_per_100"] >= 2:
+            why.append(f"corrected more often: {now['corrections_per_100']} per 100 turns vs {base['corrections_per_100']}")
     elif metric == "memory_health":
         if not now["integrity_ok"]:
             why.append("memory database integrity check failed")
@@ -196,7 +218,7 @@ class LongTerm:
         before = set(start["asked_before"])
         cur_state = {**cur_state, "asked": [q for q in cur_state.get("asked", []) if str(q) not in before]}
         measured = {"first_word": first_word(records, s), "notes": notes(records, s),
-                    "lessons": lessons(lesson_report, s), "questions": questions(cur_state, s),
+                    "lessons": lessons(lesson_report, s), "questions": questions(cur_state, s), "precision": precision(records, s),
                     "memory_health": memory_health(store)}
         base = self.baselines()
         out = {}
@@ -205,6 +227,11 @@ class LongTerm:
                 if value is None:
                     out[m] = {"state": "dormant", "data": have}
                 elif m not in base:
+                    if m == "memory_health" and not value.get("integrity_ok", True):
+                        # 11-17 review: a failed integrity check on the very first run was filed as "baseline_set". A broken database is not a baseline: warn now,
+                        # and keep the first run open until the check passes.
+                        out[m] = {"state": "watch", "why": ["memory database integrity check failed (first check)"], "data": have, "value": value}
+                        continue
                     c.execute("INSERT INTO baselines(metric, at, value) VALUES (?,?,?)", (m, now, json.dumps(value)))
                     out[m] = {"state": "baseline_set", "data": have, "value": value}
                 else:

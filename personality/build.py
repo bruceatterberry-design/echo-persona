@@ -36,13 +36,13 @@ TRAIT_SCHEMA = {
     },
     "required": ["traits", "facts"],
 }
-PROMPT = """Below is a transcript of the owner speaking in their own words{question}.
+PROMPT = """Below is a transcript of the owner speaking in his own words{question}.
 
-Describe HOW the owner talks and what they care about, as short traits written in the second person for an assistant that
-will speak like them (e.g. "Explain with a practical, everyday example first"). Categories: {cats}.
+Describe HOW the owner talks and what he cares about, as short traits written in the second person for an assistant that
+will speak like him (e.g. "Explain with a practical, everyday example first"). Categories: {cats}.
 For EVERY trait, copy an exact short quote (5-25 words) from the transcript as evidence. Do not paraphrase the quote.
 Only include traits clearly supported by the transcript; it's fine to return few or none. Confidence 0-1.
-Also list any facts the owner states about their own life (people, places, work, likes), each with an exact quote.
+Also list any facts the owner states about his own life (people, places, work, likes), each with an exact quote.
 Do not guess or add anything that isn't said.
 
 Transcript:
@@ -52,7 +52,7 @@ FILLERS = ["you know", "i mean", "kind of", "sort of", "like", "well", "actually
 
 
 def strip_question(text: str, question: str | None) -> str:
-    """The owner often reads the question aloud first; those words are the prompt, not his. Drop matching sentences."""
+    """the owner often reads the question aloud first; those words are the prompt, not his. Drop matching sentences."""
     if not question:
         return text
     qw = set(norm(question).split())
@@ -115,8 +115,9 @@ def ask_llm(host: str, model: str, ex: dict, helper=None) -> dict:
     q = f' (answering: "{ex["question"]}")' if ex.get("question") else ""
     prompt = PROMPT.format(question=q, cats=", ".join(CATEGORIES), text=ex["text"][:6000])
     if helper and isinstance(got := helper.ask("personality", prompt, TRAIT_SCHEMA), dict):
-        return got   # the owner's Claude account, if they switched it on; the same grounding checks apply below
+        return got   # the owner's Claude account, if he switched it on; the same grounding checks apply below
     r = chat_post(host, timeout=180, body={"think": False,   # background job: no thinking (slow)
+        
         "model": model, "stream": False, "format": TRAIT_SCHEMA, "options": {"temperature": 0.2}, "keep_alive": "24h",
         "messages": [{"role": "user", "content": prompt}]})
     r.raise_for_status()
@@ -134,7 +135,7 @@ def similar(a: str, b: str) -> bool:
     return len(wa & wb) / max(1, min(len(wa), len(wb))) > 0.6
 
 
-def build(dataset: Path, out_dir: Path, host: str = "http://127.0.0.1:11434", model: str = "qwen3.5:9b-q4_K_M",
+def build(dataset: Path, out_dir: Path, host: str = "http://127.0.0.1:11434", model: str = "llama3.1:8b",
           progress=lambda m: None, incremental: bool = True, helper=None) -> dict:
     """Analyze recordings into traits/facts. With an existing draft and incremental=True, only recordings not seen before
     are analyzed, and everything the owner decided (approved/rejected, edited wording, saved facts, summary) is kept."""
@@ -143,11 +144,13 @@ def build(dataset: Path, out_dir: Path, host: str = "http://127.0.0.1:11434", mo
     seen = set(old.get("analyzed_sources", [q["source"] for q in old.get("quotes", [])])) if old and incremental else set()
     examples = [e for e in all_examples if e["source"] not in seen]
     traits, facts, dropped = [], [], 0
+    failed_sources: set[str] = set()      # 11-17 review: sources whose model call FAILED were still marked analysed and never looked at again
     for i, ex in enumerate(examples, 1):
         progress(f"{i}/{len(examples)}")
         try:
             got = ask_llm(host, model, ex, helper)
         except (httpx.HTTPError, json.JSONDecodeError, KeyError):
+            failed_sources.add(ex["source"])
             continue
         for t in got.get("traits", []):
             quote = t.get("evidence", "")
@@ -184,7 +187,7 @@ def build(dataset: Path, out_dir: Path, host: str = "http://127.0.0.1:11434", mo
              "dropped_ungrounded": dropped + (old.get("dropped_ungrounded", 0) if old and incremental else 0),
              "style": style_stats(all_examples), "traits": traits, "facts": facts,
              "quotes": [{"text": e["text"], "source": e["source"]} for e in all_examples],
-             "analyzed_sources": sorted({e["source"] for e in all_examples}),
+             "analyzed_sources": sorted({e["source"] for e in all_examples} - failed_sources),
              "last_update": {"new_recordings": len(examples), **added}}
     if old:   # the owner's summary and whether to use it are his: never replaced by a rebuild
         for k in ("condensed", "use_condensed"):
@@ -242,7 +245,7 @@ def traits_block(profile: dict | None) -> str:
     if not profile or not (profile.get("condensed") or profile.get("traits")):
         return ""
     traits = profile.get("condensed") or [t["trait"] for t in profile["traits"]]
-    lines = ["How I talk (approved by the owner from their own recordings):"] + [f"- {t}" for t in traits]
+    lines = ["How I talk (approved by the owner from his own recordings):"] + [f"- {t}" for t in traits]
     s = profile.get("style", {})
     if s.get("avg_sentence_words"):
         lines.append(f"- Typical sentence length: about {round(s['avg_sentence_words'])} words. Use contractions naturally.")
@@ -280,7 +283,7 @@ def examples_block(profile: dict | None, message: str) -> str:
 def prompt_block(profile: dict | None, message: str) -> str:
     if not profile or not profile.get("traits"):
         return ""
-    lines = ["How I talk (approved by the owner from their own recordings):"]
+    lines = ["How I talk (approved by the owner from his own recordings):"]
     lines += [f"- {t['trait']}" for t in profile["traits"]]
     s = profile.get("style", {})
     if s.get("avg_sentence_words"):
@@ -319,9 +322,9 @@ def _condense_group(host: str, model: str, cat: str, items: dict, most: int, hel
     return out[:most]
 
 
-def condense(draft: dict, host: str = "http://127.0.0.1:11434", model: str = "qwen3.5:9b-q4_K_M", helper=None) -> list[dict]:
+def condense(draft: dict, host: str = "http://127.0.0.1:11434", model: str = "llama3.1:8b", helper=None) -> list[dict]:
     """Merge the owner's approved traits into a short list, one category at a time so every kind of trait is kept
-    (1–3 lines per category). Only combines what they approved; each line lists the trait ids it came from."""
+    (1–3 lines per category). Only combines what he approved; each line lists the trait ids it came from."""
     approved = [t for t in draft["traits"] if t["status"] == "approved"]
     out = []
     for cat in CATEGORIES:

@@ -1,0 +1,4 @@
+{
+  "_help": "UCA 2.0 NDAS (core/attention.py) in SHADOW mode: it only records what it would recommend, it never changes a reply. Set enabled to false to stop it immediately (no restart needed). To remove it completely see docs/cognitive/UCA2_MERGE.md.",
+  "enabled": true
+}

@@ -13,7 +13,7 @@ def test_only_local_host_names(tmp_path):
     c = TestClient(create_app(PersonaConfig(), EchoBackend(), MemoryStore(tmp_path / "m.sqlite")))
     for host in ("127.0.0.1:8765", "localhost:8765", "testserver"):
         assert c.get("/health", headers={"Host": host}).status_code == 200
-    for host in ("evil.example", "evil.example:8765", "192.168.1.20:8765", "my-mac.tailnet.ts.net"):
+    for host in ("evil.example", "evil.example:8765", "192.168.0.10:8765", "my-mac.tailnet.ts.net"):
         assert c.get("/api/memories", headers={"Host": host}).status_code == 400
         assert c.post("/api/learning/objectives/1", json={"decision": "dismiss"}, headers={"Host": host}).status_code == 400
 

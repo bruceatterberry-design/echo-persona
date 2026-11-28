@@ -86,11 +86,11 @@ def test_emoji_never_spoken():
     assert speakable("This one's for you, the loved one 💐.") == "This one's for you, the loved one."
     assert speakable("Good morning ☀️! Ready? 😄") == "Good morning! Ready?"
     assert speakable("💐") == ""
-    assert speakable("Café, 10 °C — “fine”") == "Café, 10 °C — “fine”"
+    assert speakable("Café, 10 °C — “fine”") == "Café, 10 degrees Celsius — “fine”"   # 2026-11-12: ° is spoken as degrees
 
 
-def test_echo_gives_it_himself():   # 11-05: "Give the loved one a flower" → Echo spoke as if the owner were giving it
-    g = Flowers(store()).decide("owner", "Give the loved one a flower.")
+def test_echo_gives_it_himself():   # 11-05: "Give Laurie a flower" → Echo spoke as if the owner were giving it
+    g = Flowers(store()).decide("owner", "Give Laurie a flower.")
     h = g.hint("owner")
     assert "the owner asked me to give the loved one one" in h and "from ME (Echo)" in h and "speak to the loved one directly" in h
     assert "This one's for you" in Flowers(store()).decide("loved_one", "Give me a flower.").hint("loved_one")
@@ -105,7 +105,7 @@ def test_cards_sound_like_echo():   # the owner 11-05: "the owner, the owner"; t
 
 def test_thanks_for_a_gift_is_not_a_new_gift():   # 11-05: the owner's thanks for the loved one's flower replaced her card with his
     f = Flowers(store())
-    g = f.decide("owner", "Give the loved one a flower.", now=10_000)
+    g = f.decide("owner", "Give Laurie a flower.", now=10_000)
     f.given(g, shown=True, now=10_000)
     assert f.decide("owner", "Thanks, Echo. That was very sweet of you.", now=10_018) is None
     assert f.decide("owner", "Thank you, Echo.", now=10_000 + 700)                   # later: his own flower

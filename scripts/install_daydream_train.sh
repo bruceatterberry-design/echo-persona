@@ -3,14 +3,7 @@
 # config/echo.yaml daydream.training.enabled is true, it is 01:00-05:00, nobody talked to Echo for 30 min,
 # and there are enough kept examples. Undo: launchctl bootout gui/$(id -u)/com.echopersona.daydreamtrain
 set -euo pipefail
-ROOT="${0:A:h:h}"
-if [[ ! -x "$ROOT/.venv-train/bin/python" ]]; then
-  echo "First set up the training tools (about 6 GB with the model, downloaded on the first run):"
-  echo "  cd $ROOT && uv venv .venv-train --python 3.12 && VIRTUAL_ENV=.venv-train uv pip install mlx-lm gguf"
-  echo "and set daydream.training.enabled: true in config/echo.yaml."
-  exit 1
-fi
-LABEL=com.echopersona.daydreamtrain; P="$HOME/Library/LaunchAgents/$LABEL.plist"
+ROOT="${0:A:h:h}"; LABEL=com.echopersona.daydreamtrain; P="$HOME/Library/LaunchAgents/$LABEL.plist"
 cat > "$P" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

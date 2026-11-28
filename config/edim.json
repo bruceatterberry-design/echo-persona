@@ -1,4 +1,5 @@
 {
-  "edim": "on",
-  "awareness": "off"
+ "edim": "on",
+ "awareness": "on",
+ "feeling": "on"
 }

@@ -33,7 +33,6 @@ import numpy as np
 
 from echolink import business as biz
 from echolink.names import greeting_name, hello, thanks
-from echolink.owner import personalise
 
 log = logging.getLogger("echolink.call")
 
@@ -118,7 +117,6 @@ price, time or "no cost" that nobody stated. Always use names ("{first}", "the o
 "Echo"), never "you", "I" or "me". Say what {first} actually said and answered, and list anything {first} asked for
 or suggested (call it a request or suggestion for the owner to confirm; never say it was agreed or promised). Only what was said on the call: no guesses, no advice. If nobody answered, it went to
 voicemail, or it was a wrong number, say that. Plain text only."""
-SELF, PLAN_PROMPT, WORDS_PROMPT, SUMMARY_PROMPT = (personalise(x) for x in (SELF, PLAN_PROMPT, WORDS_PROMPT, SUMMARY_PROMPT))
 
 PLAN_SCHEMA = {"type": "object", "properties": {"business": {"type": "string"}, "question": {"type": "string"},
                                                 "goal": {"type": "string"}}, "required": ["business", "question"]}
@@ -170,7 +168,7 @@ def opening(name: str, business: str, question: str) -> str:
     q = question.strip()
     if q and not q.endswith("?"):
         q += "?"
-    return personalise(f"{hello(name)}, this is Echo. the owner wanted me to call you {b}. {q}".strip())
+    return f"{hello(name)}, this is Echo. the owner wanted me to call you {b}. {q}".strip()
 
 
 def closing_line(name: str) -> str:
@@ -210,8 +208,8 @@ class Brain:
             p = biz.plan(self, SELF, name, request, facts or {})
             if p["kind"] == "business" or business_hint or not greeting_name(name):
                 p["kind"] = "business"
-                p["opening"] = personalise(f"Hello, this is Echo, the owner's AI assistant. the owner wanted me to "
-                                           f"call you {business_phrase(p['business'])}. {p['question'].rstrip('?')}?")
+                p["opening"] = (f"Hello, this is Echo, the owner's AI assistant. the owner wanted me to "
+                                f"call you {business_phrase(p['business'])}. {p['question'].rstrip('?')}?")
                 return p
         p = self.plan(name, request)
         p["kind"] = "personal"
@@ -828,6 +826,76 @@ def list_or_stream(sentences, tail: str):
         yield tail
 
 
+# ---- a store stock check (the Meal Planner plugin, 2026-11-25) ---------------------------------------------------------------------------
+# the owner's script: say "Hello, I would like to know if you have <items> available at the store." (no name, nothing else), ALWAYS dial 0 for a menu,
+# answer only what is asked from the list, then "Thank you, have a nice day." and hang up. If anyone asks who or what is calling, the answer is true.
+STOCK_MAX_S = 8 * 60
+STOCK_CLOSING = "Thank you, have a nice day."
+STOCK_ID_Q = re.compile(r"\b(?:who(?:'s| is)? (?:this|calling|speaking)|may i (?:ask )?who|what(?:'s| is) your name|are you (?:a )?(?:real|robot|bot|computer|machine|ai|automated|human|person)|"
+                        r"is this (?:a )?(?:recording|robot|bot|real)|am i (?:talking|speaking) to (?:a )?(?:person|robot|computer|real))\b", re.I)
+STOCK_QTY_Q = re.compile(r"\b(?:how (?:many|much)|what quantity|how big|how large)\b", re.I)
+STOCK_ANY_Q = re.compile(r"\b(?:which|what) (?:brand|size|kind|type|flavou?r)\b|\bany (?:particular|specific)\b|\bbrand\b", re.I)
+STOCK_DONE = re.compile(r"\b(?:anything else|is that (?:all|it)|will that be all|that all you need|something else|(?:have|enjoy) a (?:good|great|nice) (?:day|one)|you(?:'re| are) welcome)\b", re.I)
+STOCK_ASSESS_PROMPT = """You are reading a phone call transcript. "Echo" asked a store whether these items are available:
+{items}
+Transcript:
+{transcript}
+For each item say what the STORE said: "yes" (they have it), "no" (they do not / out of stock), "unsure" (they will check, or it was unclear) or
+"not_mentioned". Add a very short "note" with anything useful they said (aisle, how many, when it comes in), else "". JSON only."""
+STOCK_ASSESS_SCHEMA = {"type": "object", "properties": {"items": {"type": "array", "items": {"type": "object", "properties": {
+    "i": {"type": "integer"}, "status": {"type": "string", "enum": ["yes", "no", "unsure", "not_mentioned"]}, "note": {"type": "string"}},
+    "required": ["i", "status"]}}}, "required": ["items"]}
+
+
+def store_name(number: str) -> str | None:
+    """The store a stock call may phone: only numbers listed in config/store_numbers.json (public business lines), nothing else."""
+    try:
+        d = json.loads((Path(__file__).resolve().parent.parent / "config" / "store_numbers.json").read_text())
+    except Exception:  # noqa: BLE001
+        return None
+    n = re.sub(r"[^0-9]", "", str(number))[-10:]
+    return next((str(v) for k, v in d.items() if not k.startswith("_") and re.sub(r"[^0-9]", "", k)[-10:] == n), None)
+
+
+_SHARED: dict = {}
+
+
+def shared_agent(notes_root) -> "CallAgent":
+    """One call agent for the whole Echo Link process, so the tablet and the Mac can never both be on a call at once."""
+    return _SHARED.setdefault(str(notes_root), CallAgent(notes_root))
+
+
+def join_words(names: list[str]) -> str:
+    names = [n.strip() for n in names if n and n.strip()]
+    return names[0] if len(names) == 1 else (", ".join(names[:-1]) + " and " + names[-1] if names else "")
+
+
+def stock_opening(items: list[dict]) -> str:
+    return "Hello, I would like to know if you have " + join_words([str(i.get("item", "")) for i in items[:6]]) + " available at the store."
+
+
+def stock_need_line(items: list[dict]) -> str:
+    return "Here is what I need: " + "; ".join(f"{str(i.get('qty', '')).strip()} {i.get('item', '')}".strip() for i in items[:6]) + "."
+
+
+def stock_results(c: "Call") -> list[dict]:
+    """What the pane shows: each product, the amount needed, and what the store said."""
+    out = []
+    for n, it in enumerate(c.items):
+        a = str(c.answers.get(n, ""))
+        st, _, note = a.partition(":")
+        st = st.strip() if st.strip() in ("yes", "no", "unsure", "not_mentioned") else "unknown"
+        out.append({"item": it.get("item", ""), "need": str(it.get("qty", "")).strip(), "status": "unknown" if st == "not_mentioned" else st, "note": note.strip()[:160]})
+    return out
+
+
+def stock_text(c: "Call") -> str:
+    word = {"yes": "available", "no": "not available", "unsure": "not confirmed", "unknown": "not confirmed"}
+    if not any(x["who"] not in ("echo", "note") for x in c.lines):
+        return "Nobody answered, or the call did not connect. Nothing was confirmed."
+    return "\n".join(f"- {r['item']}: need {r['need'] or 'some'}: {word.get(r['status'], 'not confirmed')}" + (f" ({r['note']})" if r["note"] else "") for r in c.results)
+
+
 @dataclass
 class Call:
     id: str
@@ -852,6 +920,8 @@ class Call:
     facts: dict = field(default_factory=dict)
     may_agree: str = ""
     result_text: str = ""
+    items: list = field(default_factory=list)          # stock calls: [{"item": ..., "qty": ...}]
+    results: list = field(default_factory=list)        # stock calls: what the store said, per item
 
     def say(self, who: str, text: str) -> None:
         self.lines.append({"who": who, "text": text, "at": time.strftime("%H:%M:%S")})
@@ -866,7 +936,7 @@ class Call:
     def public(self) -> dict:
         out = {k: getattr(self, k) for k in ("id", "name", "number", "business", "opening", "state", "lines",
                                               "summary", "error", "kind", "checklist", "needs", "may_agree",
-                                              "result_text")}
+                                              "result_text", "items", "results")}
         out["answers"] = {str(k): v for k, v in self.answers.items()}
         out["lines"] = [dict(x, text=biz.redact(x["text"], self.facts)) for x in self.lines]
         return out
@@ -890,6 +960,17 @@ class CallAgent:
         c = Call(secrets.token_hex(6), name, number, request, p["business"], p["question"], p.get("goal", ""),
                  p["opening"], kind=p.get("kind", "personal"), checklist=p.get("checklist", []),
                  needs=p.get("needs", []), may_agree=p.get("may_agree", ""))
+        self.calls[c.id] = c
+        return c
+
+    def plan_stock(self, name: str, number: str, items: list[dict]) -> Call:
+        """A call to a store about what is in stock. the owner's exact words; the opening is shown for approval before anything is dialled."""
+        items = [{"item": str(i.get("item", "")).strip()[:60], "qty": str(i.get("qty", "")).strip()[:30]} for i in items if str(i.get("item", "")).strip()][:12]
+        if not items:
+            raise ValueError("What should Echo ask about?")
+        c = Call(secrets.token_hex(6), name, number, "stock check", "the store", "", "", stock_opening(items), kind="stock",
+                 checklist=[f"Do you have {i['item']}?" for i in items], items=items)
+        c.results = stock_results(c)
         self.calls[c.id] = c
         return c
 
@@ -932,7 +1013,6 @@ class CallAgent:
             return ""
 
     def _speak(self, audio, c: Call, text: str, record: bool = True, wait: bool = True) -> None:
-        text = personalise(text)
         if not text or c.stop:
             return
         if record:
@@ -940,7 +1020,7 @@ class CallAgent:
         audio.muted = True
         try:
             for part in phrases(text):                   # long sentences in short phrases: the voice skips words
-                with self.http.stream("POST", f"{CORE}/api/tts/stream", json={"text": part}) as r:
+                with self.http.stream("POST", f"{CORE}/api/tts/stream", json={"text": part, "channel": "call"}) as r:
                     rate = int(r.headers.get("X-Sample-Rate", "24000"))
                     for chunk in r.iter_raw():       # straight into the call's one audio stream, as it's made
                         if c.stop:
@@ -966,7 +1046,7 @@ class CallAgent:
         """'Okay.' in Echo's voice, made once, so it can be said instantly while he works out the rest."""
         if getattr(self, "_filler", None) is None:
             try:
-                with self.http.stream("POST", f"{CORE}/api/tts/stream", json={"text": self.FILLER}) as r:
+                with self.http.stream("POST", f"{CORE}/api/tts/stream", json={"text": self.FILLER, "channel": "call"}) as r:
                     self._filler = (b"".join(r.iter_raw()), int(r.headers.get("X-Sample-Rate", "24000")))
             except Exception:  # noqa: BLE001
                 self._filler = (b"", 24000)
@@ -1109,6 +1189,81 @@ class CallAgent:
                 threading.Thread(target=lambda: _quiet(biz.assess, self.brain, c), daemon=True).start()
             heard = self._hear(audio, c, wait_s=25)
 
+    def _stock_assess(self, c: Call) -> None:
+        """Who has what, from the words so far (best effort: a failure leaves the items 'not confirmed', never guessed)."""
+        try:
+            if not hasattr(self.brain, "ask"):
+                return
+            j = json.loads(self.brain.ask(STOCK_ASSESS_PROMPT.format(
+                items="\n".join(f"{n}. {i['item']}" for n, i in enumerate(c.items)), transcript=c.text()[-3000:]), STOCK_ASSESS_SCHEMA, 0.0))
+            for a in j.get("items") or []:
+                i = a.get("i")
+                if isinstance(i, int) and 0 <= i < len(c.items) and a.get("status") in ("yes", "no", "unsure"):
+                    c.answers[i] = f"{a['status']}: {str(a.get('note') or '')[:150]}"
+            c.results = stock_results(c)
+        except Exception as e:  # noqa: BLE001
+            log.warning("stock assess failed: %s", e)
+
+    def _converse_stock(self, audio, c: Call, first: str) -> None:
+        heard, said_opening, closed, turns, exchanges = first, False, False, 0, 0
+        on_hold, quiet_since = False, None
+        while not c.stop and turns < 30 and time.time() - c.started < STOCK_MAX_S:
+            if heard is None or heard == "":
+                if heard is None:
+                    quiet_since = quiet_since or time.time()
+                    if time.time() - quiet_since > (biz.HOLD_MAX_S if on_hold else 60):
+                        break
+                    if said_opening and not on_hold and exchanges >= 1 and time.time() - quiet_since > 10:
+                        closed = True                    # they answered and went quiet: that is all
+                        break
+                heard = self._hear(audio, c, wait_s=15)
+                continue
+            quiet_since = None
+            c.say(c.name, heard)
+            turns += 1
+            kind = biz.quick_kind(heard, c)
+            if kind == "menu":                           # the owner's rule: ALWAYS 0 for the operator
+                c.say("note", "Phone menu: pressing 0 for the operator")
+                if not (hasattr(self.phone, "dtmf") and self.phone.dtmf("0")):
+                    self._speak(audio, c, "Representative.")
+                heard = self._hear(audio, c, wait_s=20)
+                continue
+            if kind == "recording":
+                on_hold = True
+                heard = self._hear(audio, c, wait_s=30)
+                continue
+            if kind == "hold":
+                self._speak(audio, c, "Sure, thank you.")
+                on_hold = True
+                heard = biz.wait_on_hold(lambda w: self._hear(audio, c, wait_s=w), c, time.time())
+                continue
+            on_hold = False
+            if not said_opening:                         # a person: the opening, word for word
+                self._speak(audio, c, c.opening)
+                said_opening = True
+                heard = self._hear(audio, c, wait_s=25)
+                continue
+            if STOCK_ID_Q.search(heard):                 # asked who or what is calling: the truth
+                self._speak(audio, c, "I'm an automated assistant calling on behalf of a customer.")
+                heard = self._hear(audio, c, wait_s=20)
+                continue
+            if STOCK_QTY_Q.search(heard):
+                self._speak(audio, c, stock_need_line(c.items))
+                heard = self._hear(audio, c, wait_s=20)
+                continue
+            if STOCK_ANY_Q.search(heard):
+                self._speak(audio, c, "Whatever you have is fine, thank you.")
+                heard = self._hear(audio, c, wait_s=20)
+                continue
+            exchanges += 1                               # they gave information
+            self._stock_assess(c)
+            if biz.all_answered(c) or STOCK_DONE.search(heard) or BYE.search(heard) or exchanges >= 3:
+                closed = True
+                break
+            heard = self._hear(audio, c, wait_s=15)
+        if closed and not c.stop:
+            self._speak(audio, c, STOCK_CLOSING)         # then hang up (the finally block ends the call)
+
     def _run(self, c: Call) -> None:
         audio = None
         try:
@@ -1156,6 +1311,13 @@ class CallAgent:
                 c.say("note", "the owner ended the call.")
             elif not first_heard:
                 c.say("note", "No answer.")
+            elif c.kind == "stock":
+                c.state = "talking"
+                if VOICEMAIL.search(first_heard or "") and not biz.MENU.search(first_heard or ""):
+                    c.say(first_name(c.name), first_heard)
+                    c.say("note", "Voicemail: hung up without leaving a message.")
+                else:
+                    self._converse_stock(audio, c, "" if first_heard == "(silence)" else first_heard)
             elif c.kind == "business":
                 c.state = "talking"
                 if VOICEMAIL.search(first_heard or "") and not biz.MENU.search(first_heard or ""):
@@ -1203,11 +1365,18 @@ class CallAgent:
             if not hung and hasattr(self.phone, "quit") and self.phone.call_live():
                 self.phone.quit()                        # last resort: closing the Phone app ends the call
             c.state, c.ended = "summary", time.time()
-            try:
-                c.summary = self.brain.summary(c) if any(x["who"] not in ("echo", "note") for x in c.lines) else \
-                (c.lines[-1]["text"] if c.lines else "Nobody answered.")
-            except Exception:  # noqa: BLE001
-                c.summary = "The call ended. (I couldn't write a summary.)"
+            if c.kind == "stock":
+                if any(x["who"] == "echo" and x["text"] == c.opening for x in c.lines):     # only if the question was actually asked: nothing is ever guessed
+                    self._stock_assess(c)
+                c.results = stock_results(c)
+                c.result_text = stock_text(c)
+                c.summary = "Called the store about " + join_words([i["item"] for i in c.items]) + ".\n" + c.result_text
+            else:
+                try:
+                    c.summary = self.brain.summary(c) if any(x["who"] not in ("echo", "note") for x in c.lines) else \
+                        (c.lines[-1]["text"] if c.lines else "Nobody answered.")
+                except Exception:  # noqa: BLE001
+                    c.summary = "The call ended. (I couldn't write a summary.)"
             if c.kind == "business" and any(x["who"] not in ("echo", "note") for x in c.lines):
                 try:
                     c.result_text = biz.result_text(self.brain, c, business_phrase(c.business))
@@ -1216,7 +1385,7 @@ class CallAgent:
                     log.warning("results text failed: %s", e)
             self._save(c)
             c.state = "ended"
-            if not os.environ.get("PYTEST_CURRENT_TEST") and not getattr(self, "no_windows", False):
+            if c.kind != "stock" and not os.environ.get("PYTEST_CURRENT_TEST") and not getattr(self, "no_windows", False):
                 self.show_on_mac(c)                      # (practice calls and tests never pop windows on the Mac)
 
     def text_owner(self, text: str) -> None:
@@ -1235,7 +1404,7 @@ class CallAgent:
     def show_on_mac(c: Call) -> None:
         """A small window on the Mac with the summary (the tablet shows the same, with the whole conversation)."""
         try:
-            who = re.sub(r"\s*\(.*?\)\s*", " ", c.name).strip() or "someone"     # "Terry (cell)" → "Terry"
+            who = re.sub(r"\s*\(.*?\)\s*", " ", c.name).strip() or "someone"     # "Donna (cell)" → "Donna"
             title = "Echo's call (test window)" if c.id == "test" else f"Echo's call with {who}"
             subprocess.Popen(["osascript", "-e", MAC_WINDOW, title,
                               (c.summary or "The call ended.") + "\n\n(Saved with the owner's call notes.)"],

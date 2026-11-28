@@ -20,7 +20,7 @@ FLOWER = re.compile(r"\b(?:flowers?|blooms?|blossoms?|peon(?:y|ies)|roses?|clema
                     r"gladiol(?:us|i)|orchids?|sunflowers?|hydrangeas?|irises|lilacs?|petunias?|bouquet)\b", re.I)
 PEOPLE = re.compile(r"\b(?:man|men|woman|women|person|people|child|children|baby|boy|girl|bride|groom|adults?|couple|"
                     r"family|smiling|he|she|they)\b", re.I)
-_WHO = r"(?:me|us|(?:the\s+)?loved[_ ]one|(?:the\s+)?owner|her|him|mom|my wife|my husband)"
+_WHO = r"(?:me|us|loved_one|laurie|owner|owner|her|him|mom|my wife|my husband)"
 ASK = [re.compile(r"\b(?:give|send|bring|get|pick|show)\s+(?P<who>" + _WHO + r")\s+(?:a\s+|some\s+|one\s+|another\s+)?"
                   r"(?:\w+\s+)?(?:flowers?|bouquet|rose|blossom)\b", re.I),
        re.compile(r"\b(?:a\s+|some\s+)?(?:flowers?|bouquet|rose)\s+for\s+(?P<who>" + _WHO + r")\b", re.I)]
@@ -34,7 +34,7 @@ AFTER_GIFT_S = 600         # "Thanks, Echo, that was sweet" right after a gift i
 CARDS = {"owner": ["💐 For the owner, the owner", "💐 For the owner, the owner, with love from Echo", "🌼 For the owner, the owner, thank you for everything",
                    "💐 For the owner, the owner, from your proud digital self"],
          "loved_one": ["💐 For my sweetheart the loved one!", "🌸 For a beautiful soul", "💐 For the loved one, my sweetheart, with all my love",
-                  "🌷 For a beautiful soul, my love", "💐 For my sweetheart, the light of our home"]}
+                  "🌷 For a beautiful soul, my the loved one", "💐 For my sweetheart, the light of our home"]}
 
 
 @dataclass
@@ -56,7 +56,7 @@ class Gift:
 
     def hint(self, speaker: str | None) -> str:
         to = "you" if self.who == speaker else self.name
-        if self.who != speaker:   # 11-05: "Give Sammie a flower" → Echo talked as if the owner were the one giving it
+        if self.who != speaker:   # 11-05: "Give Laurie a flower" → Echo talked as if the owner were the one giving it
             direct = (f" The flower is from ME (Echo), not from {'the owner' if speaker == 'owner' else 'whoever asked'}: "
                       f"I give it to {self.name} myself and speak to {self.name} directly (\"{self.name}, this one's "
                       f"for you…\"), not about {self.name} to someone else.")
@@ -83,7 +83,7 @@ def recipient(text: str, speaker: str | None) -> str | None:
             w = m.group("who").lower()
             if w in ("me", "us"):
                 return speaker if speaker in ("owner", "loved_one") else None
-            if w in ("her", "mom", "my wife") or "loved" in w:
+            if w in ("loved_one", "laurie", "her", "mom", "my wife"):
                 return "loved_one"
             return "owner"
     return None
@@ -113,7 +113,7 @@ class Flowers:
                 "SELECT id, content, source FROM memories WHERE source LIKE 'photo:%' AND hidden IS NULL ORDER BY id"):
             shows = content.split("What the photo shows:", 1)[-1]
             first = re.split(r"(?<=\.)\s", shows.strip(), maxsplit=1)[0]
-            if FLOWER.search(first) and not PEOPLE.search(first):
+            if FLOWER.search(first) and not PEOPLE.search(shows):          # people anywhere in the description, not only its first sentence (11-17 review)
                 out.append((mid, source[6:], content))
         return out
 

@@ -15,7 +15,7 @@ from scripts.baseline import IDENTITY, REASONING, SIMPLE, UNKNOWNS
 LABELLED = ([(q, "chat") for q in SIMPLE] + [(q, "reasoning") for q, _ in REASONING] + [(q, "chat") for q, _ in IDENTITY]
             + [(q, "memory") for q in UNKNOWNS] + [
     ("Open the loved one's YouTube", "command"), ("Play some Steely Dan", "command"),
-    ("What's the weather in Springfield tomorrow?", "research"), ("Read https://example.com and summarize it", "research"),
+    ("What's the weather in Louisville tomorrow?", "research"), ("Read https://example.com and summarize it", "research"),
     ("Look up the news about the election", "research"), ("Why do leaves change color in the fall?", "reasoning"),
     ("Should I fix the car or buy a new one?", "reasoning"), ("Do you remember our trip to Epcot?", "memory"),
     ("I love you", "chat"), ("Tell me a joke", "chat"), ("Open up about your day", "chat")])

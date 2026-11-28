@@ -136,3 +136,27 @@ def test_loved_one_photo_removed_everywhere_and_never_reimported(lib):
         lib.review(sha, status="approved")
     photo(lib.staging / "home/kitchen-again.jpg", (70, 60, 50))   # same photo picked again
     assert lib.scan()["new_photos"] == 0 and lib.summary()["photos"] == []
+
+
+def test_removing_a_photo_also_erases_traces_in_other_memories(lib):
+    """11-17 review (item 3): the removed photo's description lived on in the same-day link of another photo's memory, in history and in the overview."""
+    photo(lib.staging / "home/a.jpg", (70, 60, 50)); photo(lib.staging / "home/b.jpg", (30, 80, 90))
+    lib.scan()
+    shas = [p["sha256"] for p in lib.summary()["photos"]]
+    for i, sha in enumerate(shas):
+        lib.describe(sha); lib.review(sha, caption=f"photo {i}", status="approved")
+    idx = lib.load()
+    for sha in shas:                                                      # both taken the same day
+        idx["photos"][sha]["taken"] = "2024-06-01 10:%02d" % shas.index(sha); idx["photos"][sha]["taken_checked"] = True
+    lib.save(idx)
+    lib.consolidate()
+    gone, keep = shas[0], shas[1]
+    desc = lib.load()["photos"][gone]["description"]
+    keep_mid = lib.load()["photos"][keep]["memory_id"]
+    assert "Taken the same day" in lib.store.get(keep_mid).content and "grey cat" in lib.store.get(keep_mid).content
+    lib.remove_loved_one(gone)
+    kept_now = lib.store.get(lib.load()["photos"][keep]["memory_id"])
+    assert "Taken the same day" not in kept_now.content                              # the link to the removed photo is gone
+    everything = " ".join(r[0] or "" for r in lib.store.db.execute("SELECT content FROM memories")) + " ".join(
+        (r[0] or "") + (r[1] or "") for r in lib.store.db.execute("SELECT before, after FROM versions"))
+    assert "photo 0" not in everything                                                # the caption of the removed photo is nowhere: memories or history

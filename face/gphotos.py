@@ -16,7 +16,7 @@ from pathlib import Path
 
 import httpx
 
-from face.google_auth import Drive
+from teacher.gdrive import Drive
 
 SCOPES = "openid email https://www.googleapis.com/auth/photospicker.mediaitems.readonly"
 API = "https://photospicker.googleapis.com/v1"

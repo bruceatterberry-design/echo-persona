@@ -41,13 +41,23 @@ class CognitiveState:
                 continue
         return {"version": VERSION}, None
 
+    @staticmethod
+    def _valid(p: Path) -> bool:
+        try:
+            d = json.loads(p.read_text())
+            return isinstance(d, dict) and d.get("version") == VERSION
+        except (OSError, json.JSONDecodeError):
+            return False
+
     def _save(self) -> None:
         self.data["saved_at"] = time.time()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(self.data, indent=1, ensure_ascii=False))
         os.chmod(tmp, 0o600)
-        if self.path.exists():
+        # 11-17 review: after a recovery from .prev (the primary was corrupt), the corrupt primary used to be moved OVER the good .prev; a crash before the new
+        # primary was published then left no usable copy. Only a primary that is itself valid becomes the new .prev.
+        if self.path.exists() and self._valid(self.path):
             self.path.replace(self.prev)
         tmp.replace(self.path)
 

@@ -103,6 +103,16 @@ def consistency(values: list) -> float | None:
     return round(Counter(vals).most_common(1)[0][1] / len(vals), 3)
 
 
+def agreement(answers: list[str]) -> float | None:
+    """Share of pairs of repeated answers that say about the same thing (word overlap >= 50%). 11-17 review: `consistency` compares accuracy SCORES, so three different
+    wrong answers (all scoring 0) read as 100% consistent. This one looks at the answers themselves. None with fewer than two answers."""
+    sets = [set(re.findall(r"\d+(?:\.\d+)?|[a-z']+", spoken(a or "").lower())) for a in answers if a]
+    pairs = [(a, b) for i, a in enumerate(sets) for b in sets[i + 1:]]
+    if not pairs:
+        return None
+    return round(sum(1 for a, b in pairs if a | b and len(a & b) / len(a | b) >= 0.5) / len(pairs), 3)
+
+
 def measure(answers: list[str], expect: list[str] | None, ms: list[int], tokens: list[dict],
             helpers: dict | None = None, **extra) -> dict:
     """One mode's metrics from one or more runs of the same task."""
@@ -112,6 +122,7 @@ def measure(answers: list[str], expect: list[str] | None, ms: list[int], tokens:
     return {"runs": len(answers),
             "accuracy": round(statistics.mean(accs), 3) if expect and accs else None,
             "consistency": consistency(accs) if expect else None,
+            "agreement": agreement(answers),
             "personality": round(statistics.mean(p["score"] for p in pers), 3) if pers else None,
             "personality_failed": sorted({f for p in pers for f in p["failed"]}),
             "steadiness": round(min(steady), 3) if steady else None,
@@ -226,8 +237,11 @@ async def compare_live(res, local, merge_prompt: Callable, quiet: Callable[[], A
     if (v := pending_vote(res.id)):
         card["vote"] = v
     PRIVATE.mkdir(parents=True, exist_ok=True)
+    from core.privacy import make_private
+    make_private(PRIVATE, directory=True)
     (PRIVATE / f"{res.id}.json").write_text(json.dumps({"task": res.task, "answers": answers, "parts": res.parts},
                                                        indent=1, ensure_ascii=False))
+    make_private(PRIVATE / f"{res.id}.json")                                    # the full task text: owner-only (11-17 review)
     write(card, cards_dir)
     return card
 

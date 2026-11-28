@@ -26,8 +26,8 @@ def fake_llm(host, model, ex, helper=None):
         {"category": "explaining", "trait": "Explain things step by step", "evidence": "I lay it out in steps", "confidence": 1},
         {"category": "values", "trait": "Invented trait", "evidence": "I love skydiving every weekend", "confidence": 1},   # not said
         {"category": "storytelling", "trait": "Quotes the question", "evidence": "Describe a typical good day in your life", "confidence": 1},
-    ], "facts": [{"fact": "The owner enjoys coffee on the porch with the loved one", "evidence": "coffee on the porch with the loved one"},
-                 {"fact": "The owner's work", "evidence": "fix something in the garage"}]}   # too vague
+    ], "facts": [{"fact": "the owner enjoys coffee on the porch with the loved one", "evidence": "coffee on the porch with the loved one"},
+                 {"fact": "the owner's work", "evidence": "fix something in the garage"}]}   # too vague
 
 
 def test_question_is_stripped():
@@ -38,7 +38,7 @@ def test_only_grounded_traits_survive(ds, tmp_path, monkeypatch):
     monkeypatch.setattr(pb, "ask_llm", fake_llm)
     d = pb.build(ds, tmp_path / "p")
     assert [t["trait"] for t in d["traits"]] == ["Explain things step by step"]
-    assert [f["fact"] for f in d["facts"]] == ["The owner enjoys coffee on the porch with the loved one"]
+    assert [f["fact"] for f in d["facts"]] == ["the owner enjoys coffee on the porch with the loved one"]
     assert d["dropped_ungrounded"] == 3 and d["traits"][0]["status"] == "pending"
     assert "you know" in d["style"]["fillers"]
 

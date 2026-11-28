@@ -11,6 +11,20 @@ def no_real_voice_profiles(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_live_accumulator_data(tmp_path, monkeypatch):
+    """Tests never read or write the live Echo Accumulator data (data/accumulator) or touch the dataset drive: both point into the test's own folder."""
+    import core.accumulator
+    monkeypatch.setattr(core.accumulator, "DATA", tmp_path / "accumulator")
+
+
+@pytest.fixture(autouse=True)
+def no_live_pinned_topics(tmp_path, monkeypatch):
+    """Tests never read or write the live pinned topics (data/pinned_topics.json)."""
+    import core.pinned
+    monkeypatch.setattr(core.pinned, "PATH", tmp_path / "pinned_topics.json")
+
+
+@pytest.fixture(autouse=True)
 def no_real_chrome_or_youtube(monkeypatch):
     """Tests never open Chrome, look things up on YouTube or download audio (a test once opened a real video).
     Tests that check these pass their own fakes on top."""
@@ -50,15 +64,6 @@ def fresh_scheduler(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def household_names():
-    """Example names for the household (config/echo.yaml owner_name / loved_one_name): Alex and Sam."""
-    from core import people
-    people.configure("Alex", "Sam")
-    yield
-    people.configure("", "")
-
-
-@pytest.fixture(autouse=True)
 def no_real_music_splitting(monkeypatch):
     """Tests never load Demucs (core/hearing.py part 2); tests that check splitting pass a fake Separator."""
     from core import hearing
@@ -86,3 +91,35 @@ def no_real_dream_questions(tmp_path, monkeypatch):
     """Tests never read the real Dream Bridge question queue (data/dream-bridge/proposals.sqlite)."""
     from memory import dreamq
     monkeypatch.setattr(dreamq, "DB", tmp_path / "no-dream-bridge.sqlite")
+
+
+@pytest.fixture(autouse=True)
+def no_real_plugin_state(tmp_path_factory, monkeypatch):
+    """Tests never touch the live NewTricks state (loaded plugins, their saved data and credentials). Found 2026-11-12: after some full test
+    runs Echo's loaded plugin was gone. Every test gets its own empty plugin folder; tests that need more patch their own on top."""
+    from core import plugins
+    monkeypatch.setattr(plugins, "DIR", tmp_path_factory.mktemp("plugins"))
+    monkeypatch.setattr(plugins, "CONFIG", tmp_path_factory.mktemp("ntcfg") / "newtricks.json")
+    for reg in (plugins._triggers, plugins._rules, plugins._auto, plugins._fast, plugins._fast_state):
+        monkeypatch.setattr(plugins, [k for k, v in vars(plugins).items() if v is reg][0], {})
+
+
+@pytest.fixture(autouse=True)
+def no_real_tower_bridge(monkeypatch):
+    """Tests never call the real Dream Bridge on 127.0.0.1:47803 (a plugin with a Tower capability would). Tests that check the Tower pass their own fake."""
+    from core import towerstatus
+    monkeypatch.setattr(towerstatus, "_post", lambda payload, timeout: (_ for _ in ()).throw(ConnectionError("no bridge in tests")))
+    for d, blank in ((towerstatus._cache, {"at": 0.0, "v": None}), (towerstatus._caps, {"at": -1e9, "list": []}), (towerstatus._models, {"at": -1e9, "ttl": 0.0, "v": None})):
+        d.update(blank)
+    monkeypatch.setattr(towerstatus, "_last", [])
+
+
+@pytest.fixture(autouse=True)
+def no_live_evolve_findings(monkeypatch):
+    """Echo Evolve research (evolve/share.py) reads the LIVE evolve database; tests must never see it (it would add a question to a scripted conversation).
+    The tests of share.py itself import their own copy with a temporary root."""
+    try:
+        import evolve.share
+    except Exception:  # noqa: BLE001
+        return
+    monkeypatch.setattr(evolve.share, "questions", lambda: [])

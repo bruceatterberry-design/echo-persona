@@ -42,7 +42,7 @@ private val Cream = Color(0xFFEEE6D6)
 private val Muted = Color(0xFFA89F8F)
 private val Warn = Color(0xFFE0B060)
 
-/** "Echo, call Danny and introduce yourself": Echo makes the call himself, on the Mac (through the owner's iPhone).
+/** "Echo, call Riley and introduce yourself": Echo makes the call himself, on the Mac (through the owner's iPhone).
  *  1. Echo plans the opening; the owner sees exactly who, which number and the first words → Approve.
  *  2. Live: what each side says, with End call.  3. Echo's summary (also shown in a small window on the Mac). */
 @Composable
@@ -209,7 +209,7 @@ fun LookupScreen(link: EchoLink?, what: String, request: String, echoCalls: (Con
             when {
                 f == null -> Text("Echo is looking the number up online…", color = Muted, fontSize = 17.sp, modifier = Modifier.padding(top = 12.dp))
                 f.isEmpty() -> Text(err.ifBlank { "Echo couldn't find a phone number for “$what” online. Try saying the town too, " +
-                    "like “call Pizza Hut in Springfield”." }, color = Warn, fontSize = 17.sp, modifier = Modifier.padding(top = 12.dp))
+                    "like “call Pizza Hut in Union City”." }, color = Warn, fontSize = 17.sp, modifier = Modifier.padding(top = 12.dp))
                 else -> {
                     Text("Found online. Check the number, then choose:", color = Muted, fontSize = 15.sp, modifier = Modifier.padding(top = 8.dp))
                     f.forEachIndexed { i, o ->

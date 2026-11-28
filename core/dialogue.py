@@ -24,6 +24,8 @@ TEXT_MAX = 80
 KEEP_S = 7 * 86400              # session phrases are deleted after this (Phase 1 decision Q4)
 SESSION_GAP_S = 20 * 60         # same gap as memory/archive.py episodes
 RETURN_MIN, RETURN_MARGIN = 0.5, 0.2
+UNRESOLVED = "?"   # resolve()'s reserved marker for "it"/"that" with nothing recent to point it at; never a real candidate name (see resolve())
+CONTINUE_KEYS = 5      # 11-24: a consecutive statement by the same person with no shared words but fewer than this many new ones is the same topic (was 3: a trip split in two)
 STATES = ("active", "suspended", "completed", "abandoned", "evicted")
 
 # ---------- words ----------
@@ -33,7 +35,8 @@ these those there here what which who whom whose when where why how not no yes j
 can could would should will shall may might must one ones thing things some any all more most much many lot lots get got
 gets getting go going went make made like well okay ok oh um uh yeah yep now then than still even again way kind sort
 i'm i've i'll i'd it's that's what's there's let's don't doesn't didn't can't won't isn't aren't wasn't you're we're
-seem seems seemed keep keeps kept sorry meant mean sound sounds good great nice cool fine thanks thank""".split())
+seem seems seemed keep keeps kept sorry meant mean sound sounds good great nice cool fine thanks thank
+along before after around between during while until because though through over under next else need needs help want wants know think talk tell look try use different subject something anything everything hope love""".split())   # 11-24: generic words are not a topic
 _WORD = re.compile(r"[a-z0-9][a-z0-9'+.-]*")
 
 
@@ -166,7 +169,7 @@ def intents(text: str, echo_asked: bool = False) -> list[Intent]:
     if executive.small_talk(t) or (THANKS.search(t) and len(t.split()) <= 8) or (len(keys(t)) == 0 and len(t.split()) <= 4 and not question):
         out = [i for i in out if i.type != "information_sharing"]
         if not any(i.type in ("confirmation", "closing", "humor") for i in out):
-            add("acknowledgement", 0.7, "small_talk")
+            add("acknowledgement", 0.7, "thanks" if THANKS.search(t) and len(t.split()) <= 8 else "small_talk")
     if not out:
         add("information_sharing", 0.5, "fallback")
     return out
@@ -191,7 +194,7 @@ class Update:
         """Turn-record form: no words from the conversation."""
         d = asdict(self)
         d["ref"] = {"target": self.ref["target"], "conf": self.ref["conf"]} if self.ref else None
-        d["ambiguous"] = len(self.ambiguous)
+        d["ambiguous"] = 0 if self.ambiguous == [UNRESOLVED] else len(self.ambiguous)
         d["plan"] = {k: v for k, v in self.plan.items() if k != "note"}
         return d
 
@@ -283,7 +286,11 @@ class Dialogue:
                 if len(cands) > 1 and r.get("thread"):
                     return {"phrase": "it", "thing": None, "target": {"kind": "thread", "id": r["thread"]},
                             "conf": 0.5, "turn": self.d["turn"]}, []
-        return None, []
+        # 2026-11-24 (the owner, measured): "Can you open it for me?" out of the blue used to come back as (None, []), the
+        # SAME result as a message with no "it"/"that" at all -- so plan() had no way to tell "nothing to ask about" from
+        # "a real reference with nothing recent to point it at", and the model just guessed (opened a website, unasked).
+        # UNRESOLVED marks that second case so plan() asks instead.
+        return None, [UNRESOLVED]
 
     # ----- the main entry -----
     def observe_user(self, text: str, speaker: str | None = None, speaker_conf: float = 1.0, route: str = "llm",
@@ -315,6 +322,13 @@ class Dialogue:
         th = act
         if "closing" in kinds or ("correction" in kinds and act is not None):
             pass
+        # 2026-11-24 (the owner, measured, reproduced live): "Thanks, that's helpful" has a referential "that" (it's
+        # idiomatic -- acknowledging the last reply as a whole, not asking to revisit it), which used to resolve to
+        # whatever was just discussed and, with the reference-target scoring bonus below, was often enough on its own
+        # to trigger a full RESUME_THREAD -- re-opening and re-explaining an earlier topic nobody asked to continue.
+        # A bare thanks/ok/got-it never switches or resumes a thread by itself; it just stays where it is.
+        elif kinds & {"confirmation", "acknowledgement"} and not kinds & {"information_sharing", "correction", "request", "question"}:
+            pass
         elif DROP.search(text) and act:
             self._move(act, "abandoned", "dropped_by_person", up)
             th = None
@@ -340,10 +354,17 @@ class Dialogue:
             elif act is None or ("topic_change" in kinds and act_overlap == 0):
                 if len(ks) >= 1 and not kinds <= {"confirmation", "acknowledgement", "humor"}:
                     th = self._new_thread(text, ks, spk, up)
+            # a generic closer ("Do you need help with that?") has no content words: it is not a question the next statement answers.
+            # 2026-11-24 (the owner, measured): this used to hold ANY zero-overlap statement in the active thread whenever Echo had an
+            # open question there, on the theory that it might be answering it -- so "explain how a car engine works", right after
+            # Echo asked an unrelated "what's on your mind?", stayed glued to that thread, and its old open question later got
+            # surfaced ("Still open: ...") in the middle of an unrelated reply. Now it only holds the message back when it shares
+            # at least one real word with the open QUESTION ITSELF, not just with the thread in general.
             elif act_overlap == 0 and len(ks) >= 2 and "follow_up" not in kinds \
-                    and not (act and self._open_questions(act["id"], "echo") and "question" not in kinds) \
+                    and not (act and "question" not in kinds
+                             and any(set(ks) & set(keys(q["text"])) for q in self._open_questions(act["id"], "echo") if keys(q["text"]))) \
                     and not ({"information_sharing"} >= kinds - {"speculation"} and act["speaker"] == spk
-                             and act["turns"][1] >= d["turn"] - 1 and len(ks) < 3):
+                             and act["turns"][1] >= d["turn"] - 1 and len(ks) < CONTINUE_KEYS):
                 th = self._new_thread(text, ks, spk, up)
             elif act and act["speaker"] != spk and act_overlap == 0 and len(ks) >= 2:
                 th = self._new_thread(text, ks, spk, up)
@@ -446,7 +467,14 @@ class Dialogue:
             return {"action": action, "why": why, "note": note}
         if "closing" in kinds:
             return p("CLOSE_CONVERSATION", "closing_phrase")
-        if up.ambiguous:
+        # UNRESOLVED only matters when the referent is something Echo would need to ACT on ("open it", "can you turn
+        # that off") -- not for idiomatic use ("that worked out great", "it's fine") where there's nothing to do with
+        # it and asking would just be odd. Everything else (sarcasm, feelings, closing) still takes priority either way.
+        if up.ambiguous == [UNRESOLVED] and "request" in kinds:
+            return p("ASK_CLARIFICATION", "nothing_to_resolve",
+                     "[Conversation note: they said \"it\"/\"that\"/\"this\", but nothing was named recently that it "
+                     "could mean. I ask what they mean, briefly, instead of guessing.]")
+        if up.ambiguous and up.ambiguous != [UNRESOLVED]:
             opts = " or ".join(up.ambiguous[:3])
             return p("ASK_CLARIFICATION", "ambiguous_reference",
                      f"[Conversation note: \"it\" could mean {opts}. I ask which one, briefly, instead of guessing.]")
@@ -475,7 +503,12 @@ class Dialogue:
             return p("ACKNOWLEDGE", "asked_twice_already", "[Conversation note: I've asked questions in my last replies; "
                                                           "this time I respond without asking another.]")
         if kinds & {"confirmation", "acknowledgement"} and not kinds & {"information_sharing", "correction"}:
-            return p("ACKNOWLEDGE", "short_reply")
+            # 2026-11-24 (the owner, measured, reproduced live): a plain "Thanks, that's helpful" used to get no guidance at
+            # all, and the model sometimes took it as agreeing to an earlier open-ended offer ("want more detail?"),
+            # launching into a full unprompted re-explanation. A short close deserves a short reply.
+            return p("ACKNOWLEDGE", "short_reply", "[Conversation note: a short closing or thank-you. I keep mine short "
+                     "too -- I don't start explaining or offering something again unprompted; I only pick an earlier "
+                     "topic back up if they actually ask.]")
         if any(tr[2] == "completed" for tr in up.transitions):
             return p("ACKNOWLEDGE", "thread_completed")
         if th and self._open_questions(th["id"], "echo"):
@@ -486,10 +519,12 @@ class Dialogue:
     HOLD_ACTIONS = {"ASK_CLARIFICATION": "clarifying", "RESUME_THREAD": "topic_return", "CLOSE_CONVERSATION": "closing",
                     "ASK_FOLLOWUP": "open_question_in_topic"}
 
-    def may_ask_own(self, up: Update) -> tuple[bool, str]:
+    def may_ask_own(self, up: Update, follow_up: bool = False) -> tuple[bool, str]:
         """(ok, reason). Curiosity already waits for a short, non-question message (curiosity.lull); this adds what the
         conversation itself shows. Rules only; the question is held, not dropped: it comes at a later pause."""
         kinds = {i["type"] for i in up.intents}
+        if any(i["type"] == "acknowledgement" and "thanks" in (i.get("why") or []) for i in up.intents):
+            return False, "thanks"                      # 2026-11-26 (the owner): no question of Echo's own right after a thanks; it comes at a later pause
         act = up.plan.get("action")
         if act in self.HOLD_ACTIONS:
             return False, self.HOLD_ACTIONS[act]
@@ -501,15 +536,21 @@ class Dialogue:
         if self.d["turn"] - self.d.get("emotion_turn", -99) <= 6:
             return False, "recent_feelings"
         recent = self.d.get("echo_q_recent", [])
-        if self.d["echo_q_streak"] >= 1:
-            return False, "echo_just_asked"
-        if sum(recent) >= 2:
-            return False, "echo_asked_2_of_3"
+        # follow_up (goals, Evolution item 4): an approved follow-up on something open is Echo's one question for this reply, so
+        # his own habit of asking (recent questions, a topic that just started) doesn't hold it; feelings and corrections still do.
+        if not follow_up:
+            if self.d["echo_q_streak"] >= 1:
+                return False, "echo_just_asked"
+            if any(recent[-2:]):   # master prompt 2026-11-10: not if I asked a question in either of my last two replies
+                return False, "echo_asked_recently"
+            if sum(recent) >= 2:
+                return False, "echo_asked_2_of_3"
         th = self.thread(up.thread)
         if th and th["state"] == "active":
             if self._open_questions(th["id"]):
                 return False, "open_question_in_topic"
-            if th["turns"][1] - th["turns"][0] < 2 and not kinds <= {"acknowledgement", "confirmation", "humor"}:
+            if (not follow_up and th["turns"][1] - th["turns"][0] < 2
+                    and not kinds <= {"acknowledgement", "confirmation", "humor"}):
                 return False, "topic_just_started"
         return True, "pause"
 

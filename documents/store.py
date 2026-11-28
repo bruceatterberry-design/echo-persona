@@ -74,7 +74,7 @@ class Documents:
         meta = {"id": doc_id, "name": _clean(name, 80) or "Scan", "folder": _clean(folder, 40) or "Documents",
                 "tags": [_clean(t, 30) for t in (tags or []) if _clean(t, 30)][:10], "pages": 0,
                 "created": time.strftime("%Y-%m-%d %H:%M"), "size": (d / "original.pdf").stat().st_size,
-                "sha256": sha256, "status": "reading"}
+                "sha256": sha256, "status": "reading", "student": "", "category": ""}
         self._save(d, meta)
         t = threading.Thread(target=self._read, args=(d,), daemon=True, name="pdfread")
         t.start()
@@ -121,7 +121,7 @@ class Documents:
             return None
         return p if p and p.exists() else None
 
-    def update(self, user: str, doc_id: str, name=None, folder=None, tags=None) -> dict | None:
+    def update(self, user: str, doc_id: str, name=None, folder=None, tags=None, student=None, category=None) -> dict | None:
         with self.lock:
             d = self._dir(user, doc_id)
             meta = self._meta(d)
@@ -133,6 +133,10 @@ class Documents:
                 meta["folder"] = _clean(folder, 40) or "Documents"
             if tags is not None:
                 meta["tags"] = [_clean(t, 30) for t in tags if _clean(t, 30)][:10]
+            if student is not None:
+                meta["student"] = _clean(student, 40)
+            if category is not None:
+                meta["category"] = _clean(category, 60)
             self._save(d, meta)
             return meta
 
@@ -157,7 +161,7 @@ class Documents:
             meta = self._meta(d)
             if not meta:
                 continue
-            item = {k: meta.get(k) for k in ("id", "name", "folder", "tags", "pages", "created", "status")}
+            item = {k: meta.get(k) for k in ("id", "name", "folder", "tags", "pages", "created", "status", "student", "category")}
             if words:
                 head = " ".join([meta["name"], meta["folder"], *meta["tags"]]).lower()
                 text = "\n".join(p["text"] for p in self.pages(user, meta["id"]))

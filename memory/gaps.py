@@ -10,7 +10,7 @@ Repeats of the same question merge (word overlap), counting how often and who as
 Each open gap is shown as a learning objective (what, why, what he'd gain, suggested way: ask the owner for personal
 gaps, look it up for general ones). the owner decides: ask_owner / research / dismiss / done.
 Stage 5b: ask_owner → approved_questions() feeds memory/curiosity.py, which asks it first (same rules: the owner's voice,
-at most every 30 min); their answer becomes memory *suggestions* to review and the objective is marked done.
+at most every 30 min); his answer becomes memory *suggestions* to review and the objective is marked done.
 research → only with a web address the owner gives, read by memory/learn.py (the safe page reader), as "learned" material.
 Stage 5c: check_learning() re-asks each done/research objective against memory (retrieval + grounding label, no LLM)
 in quiet time: "helped" = a memory saved AFTER the owner's decision now clearly answers it (known/believed); "not_yet" =
@@ -26,8 +26,6 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
-
-from core import people
 
 DENY = re.compile(r"\b(?:i )?(?:don'?t|do not|can'?t|cannot) (?:remember|recall|know)\b|\bdon'?t have (?:any )?(?:notes|"
                   r"memor\w+|details|information|record|anything)\b|\b(?:wasn'?t|haven'?t been|have not been) told\b|"
@@ -129,7 +127,7 @@ class Gaps:
                                                (status,))]
         out = []
         for r in rows:
-            who = ", ".join(people.display(x) for x in r["askers"].split(",") if x)
+            who = ", ".join(x.title() for x in r["askers"].split(",") if x)
             times = "once" if r["count"] == 1 else f"{r['count']} times"
             if r["kind"] == "personal":
                 why = f"Asked {times} ({who}); I found nothing about it in my memories."
@@ -161,7 +159,7 @@ class Gaps:
 
 def ask_text(question: str, askers: str) -> str:
     """How Echo asks the owner about a gap: honest about where it came from, no LLM."""
-    who = [people.display(x) for x in askers.split(",") if x and x not in ("owner", "typed", "unknown")]
+    who = [x.title() for x in askers.split(",") if x and x not in ("owner", "typed", "unknown")]
     lead = f"{' and '.join(who)} asked me" if who else "I was asked"
     q = question.strip().rstrip("?.!")
     return f"{lead} \"{q}?\" and I didn't know the answer. Will you tell me about it?"

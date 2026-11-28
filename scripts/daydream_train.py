@@ -177,12 +177,12 @@ def main() -> int:
     created = False
     try:
         sys.path.insert(0, str(ROOT / "scripts"))
-        from daydream_set import instructions                        # exactly what the live Echo uses
+        from daydream_set import TASKS, instructions                 # exactly what the live Echo uses; TASKS = the gate's frozen test set
         from core.config import load_config
         # Only the identity lines of Echo's instructions: all 1,935 tokens didn't fit the training window (every
         # example was cut before the answer) and ran the GPU out of memory (11-04). The answers carry the style.
         short = "\n".join(instructions(load_config(ROOT / "config" / "echo.yaml")).splitlines()[:3])
-        info = ex.export(work / "data", short)
+        info = ex.export(work / "data", short, frozen=[t["task"] for t in TASKS])   # Phase 6: never train on what the gate then grades
         T.log({"event": "started", "examples": info, "current": current})
         if a.dry_run:
             return skip(f"dry run: exported {info}")
@@ -209,6 +209,12 @@ def main() -> int:
                   "iters": iters, "minutes": round((time.time() - started) / 60, 1)}
         T.log(result)
         (work / "result.json").write_text(json.dumps(result, indent=1))
+        try:   # Section 10: the lineage keeps every generation, kept AND discarded (memory only; it can never change or break the decision above)
+            from core import lineage
+            lineage.record(adapter=candidate, trained_on=f"{info['train']} training + {info['valid']} validation examples ({n} kept examples)",
+                           verdict="kept" if ok else "discarded", why=why, deltas=lineage.deltas(cur, cand, T.GATE_KEYS), scorecard=None)
+        except Exception as e:  # noqa: BLE001
+            T.log({"event": "lineage_failed", "why": f"{type(e).__name__}"})
         if ok:
             versions.switch(candidate, why)
             T.log({"event": "pruned", "models": prune(int(tr.get("keep_versions", 2)), versions)})

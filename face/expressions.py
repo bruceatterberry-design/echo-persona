@@ -1,9 +1,9 @@
-"""Expression recordings from the Collector app → the avatar's face (runs in Echo's own environment).
+"""Expression recordings from Echo Collector → Echo's face (runs in Echo's own environment).
 
 After "Copy from phone", any session with expression takes (joy, surprised, sad, angry, bewildered) gets a preview sheet
-made automatically (face/expression_transfer.py in LivePortrait's environment). You look at it in Avatar Collector;
-"Put on the avatar's face" renders a new atlas version with the choices in config/face_expressions.json (same math every
-time: your movement from your relaxed photo to the expression, added to the current face photo). Nothing is applied
+made automatically (face/expression_transfer.py in LivePortrait's environment). the owner looks at it in Avatar Collector;
+"Put on Echo's face" renders a new atlas version with the choices in config/face_expressions.json (same math every
+time: the owner's movement from his relaxed photo to the expression, added to the current face photo). Nothing is applied
 without that click, and older atlas versions are kept.
 """
 from __future__ import annotations

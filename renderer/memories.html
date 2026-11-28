@@ -133,8 +133,8 @@ async function learn() {
 }
 async function want() {   // Stage 5b: things I noticed I didn't know (memory/gaps.py); nothing happens until you choose
   const M = $('main'); M.innerHTML = '';
-  M.append(el('div', { className: 'hint', textContent: 'Questions I couldn\u2019t answer. You choose what I do: ask the owner (I\u2019ll ask them '
-    + 'when I hear their voice, and their answer comes back here to review), look it up from a web page you pick, or let it go.' }));
+  M.append(el('div', { className: 'hint', textContent: 'Questions I couldn\u2019t answer. You choose what I do: ask the owner (I\u2019ll ask him '
+    + 'when I hear his voice, and his answer comes back here to review), look it up from a web page you pick, or let it go.' }));
   const items = (await (await fetch('/api/learning/objectives')).json()).objectives;
   if (!items.length) M.append(el('div', { className: 'card hint', textContent: 'Nothing right now.' }));
   const decide = async (id, decision, url, msg) => {

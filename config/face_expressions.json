@@ -1,5 +1,5 @@
 {
-  "chosen_by": "Defaults: B = expression photo at 100%, C = strongest video frame. Pick yours from derived/face/expressions-*/expressions-sheet.jpg.",
+  "chosen_by": "the owner, 2026-10-29, from derived/face/expressions-v1/expressions-sheet.jpg (B = photo 100%, C = video peak)",
   "choices": {
     "joy": {
       "from": "photo",
@@ -32,5 +32,5 @@
       "mouth_talking": 0.3
     }
   },
-  "mouth_note": "Share of the recorded mouth movement kept (1.0 = as recorded). Lower it if a feeling's mouth looks open too wide."
+  "mouth_note": "Share of the recorded mouth movement kept (1.0 = as recorded). the owner: bewildered's mouth was open too wide (2026-10-29)."
 }

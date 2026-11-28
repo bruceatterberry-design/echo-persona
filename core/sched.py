@@ -127,14 +127,15 @@ class Scheduler:
             self.turn_open_until = 0.0
             self.busy_until = max(self.busy_until, t)
 
-    def why_not(self) -> str | None:
-        """None if background work may run now, else the reason it waits."""
+    def why_not(self, quiet_s: float | None = None) -> str | None:
+        """None if background work may run now, else the reason it waits. quiet_s: a shorter gap after Echo has finished speaking, for the one job that is
+        meant to run right then (reading the conversation ready for the next message); everything else keeps the configured quiet time."""
         s = self.settings()
         if self.manual_pause or (self.manual_pause is None and not s["background"]):
             return "paused"
         if time.time() < self.turn_open_until:
             return "conversation"
-        if time.time() < self.busy_until + s["quiet_seconds"]:
+        if time.time() < self.busy_until + (s["quiet_seconds"] if quiet_s is None else min(quiet_s, s["quiet_seconds"])):
             return "conversation"
         if (m := self.memory_free()) is not None and m <= s["min_free_percent"]:
             return f"memory low ({m}% free)"
@@ -207,6 +208,13 @@ class Scheduler:
         key = id(fut)
         with self.lock:
             self.inflight[key] = (name, fut)
+        # 11-17 review: a conversation could start between the check above and the registration just now, and then nothing would cancel this request.
+        # turn_started() marks the turn open BEFORE it collects the registered requests, so checking again after registering closes the gap from both sides.
+        if (why := self.why_not()):
+            fut.cancel()
+            with self.lock:
+                self.inflight.pop(key, None)
+            raise Preempted(why)
         try:
             return fut.result()
         except concurrent.futures.CancelledError:
@@ -215,9 +223,9 @@ class Scheduler:
             with self.lock:
                 self.inflight.pop(key, None)
 
-    async def run(self, name: str, coro):
+    async def run(self, name: str, coro, quiet_s: float | None = None):
         """Background work that already lives on the event loop (e.g. reading the prompt in advance)."""
-        if (why := self.why_not()):
+        if (why := self.why_not(quiet_s)):
             coro.close()
             self._count(name, "waited")
             raise Preempted(why)
@@ -225,6 +233,12 @@ class Scheduler:
         key = id(task)
         with self.lock:
             self.inflight[key] = (name, task)
+        if (why := self.why_not(quiet_s)):               # same gap as in call(): re-check after registering (11-17 review)
+            task.cancel()
+            with self.lock:
+                self.inflight.pop(key, None)
+            self._count(name, "waited")
+            raise Preempted(why)
         self._count(name, "runs")
         t = time.perf_counter()
         try:
@@ -250,4 +264,4 @@ class Scheduler:
                 "cache_disturbed_by": (self.cache_disturbed or {}).get("by")}
 
 
-SCHED = Scheduler()   # one per process: core and its background loop share it
+SCHED = Scheduler()   # one per process: core, its background loop and the teacher tools share it

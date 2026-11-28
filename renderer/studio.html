@@ -57,7 +57,7 @@
     <h2 id="ch" style="margin-top:0;font-weight:400">Before we start</h2>
     <p id="consentText"></p>
     <label for="consentName" class="hint">Type your full name to agree</label>
-    <input type="text" id="consentName" value="" autocomplete="name">
+    <input type="text" id="consentName" value="the owner" autocomplete="name">
     <div class="row" style="margin-top:14px"><button class="primary" id="consentBtn">I agree</button></div>
   </section>
 
@@ -91,32 +91,35 @@
         <div class="stat"><b id="sKept">0</b><span>minutes kept</span></div>
         <div class="stat"><b id="sTakes">0</b><span>takes recorded</span></div>
         <div class="stat"><b id="sPrompts">0</b><span>prompts done</span></div>
-        <div class="stat"><b id="sMb">0</b><span>MB on external SSD</span></div>
+        <div class="stat"><b id="sMb">0</b><span>MB on Samsung SSD</span></div>
       </div>
       <p class="hint" style="margin-bottom:0">Originals are saved untouched and read-only to <span id="root"></span>. Sessions of 10–15 minutes over several days give the best variety.</p>
     </div>
     <div class="card">
-      <div class="row" style="justify-content:space-between;margin-bottom:8px"><b style="font-weight:400">Phone recordings (Echo Persona Collector)</b><span class="hint" id="phoneStat"></span></div>
+      <div class="row" style="justify-content:space-between;margin-bottom:8px"><b style="font-weight:400">Phone recordings (Echo Collector)</b><span class="hint" id="phoneStat"></span></div>
       <p class="hint" style="margin-top:0">Plug the phone into the Mac with a USB cable, then click below. Every file is checked against its fingerprint before the phone is told it was copied safely.</p>
       <div class="row"><button id="phoneBtn">Copy from phone</button><span id="phoneMsg" class="hint"></span></div>
     </div>
     <div class="card">
-      <div class="row" style="justify-content:space-between;margin-bottom:8px"><b style="font-weight:400">Expressions → your avatar's face</b><span class="hint" id="exprStat"></span></div>
-      <p class="hint" style="margin-top:0">"Record my expressions" sessions from the phone are turned into a preview automatically after copying: your movement from relaxed to joy, surprised, sad, angry and bewildered, carried onto your avatar's face (everything else about the photo stays). Nothing changes on the face until you click "Put on the avatar's face". It uses the same choices every time (config/face_expressions.json).</p>
+      <div class="row" style="justify-content:space-between;margin-bottom:8px"><b style="font-weight:400">Expressions → Echo's face</b><span class="hint" id="exprStat"></span></div>
+      <p class="hint" style="margin-top:0">"Record my expressions" sessions from the phone are turned into a preview automatically after copying: your movement from relaxed to joy, surprised, sad, angry and bewildered, carried onto Echo's face (glasses and goatee stay). Nothing changes on his face until you click "Put on Echo's face". It uses the same choices every time (config/face_expressions.json).</p>
       <div id="exprList"></div>
     </div>
   </section>
 </main>
 <script>
 const $ = id => document.getElementById(id);
+// Echo Accumulator (2026-11-25): ?subject=<slug> records into another person's own vault; no subject = the original user, as always
+const SUBJECT = new URLSearchParams(location.search).get('subject') || '';
+const withSubject = u => SUBJECT ? u + (u.includes('?') ? '&' : '?') + 'subject=' + encodeURIComponent(SUBJECT) : u;
 const api = async (path, opts = {}) => {
-  const r = await fetch('/api/studio/' + path, opts); const j = await r.json().catch(() => ({}));
+  const r = await fetch(withSubject('/api/studio/' + path), opts); const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.detail || r.statusText); return j;
 };
 const json = body => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 function showErr(msg) { $('errBox').textContent = msg; $('errBox').classList.toggle('hidden', !msg); }
 
-// Pause Echo's listening while the studio is open, so it doesn't answer during recordings.
+// Pause Echo's listening while the studio is open, so he doesn't answer during recordings.
 let bc; try { bc = new BroadcastChannel('echo'); bc.postMessage('studio-open'); addEventListener('pagehide', () => bc.postMessage('studio-closed')); } catch {}
 
 let prompts = [], stats = null, session = null, current = null, queue = [];
@@ -126,7 +129,7 @@ async function init() {
   try {
     const st = await api('status');
     $('root').textContent = st.dataset_root;
-    if (!st.dataset_ok) { showErr('The data folder (' + st.dataset_root + ') isn’t available, so there’s nowhere safe to save recordings. Plug in the drive (or set dataset_root in config/echo.yaml) and reload this page.'); return; }
+    if (!st.dataset_ok) { showErr('The Samsung SSD ("External storage") isn’t connected, so there’s nowhere safe to save recordings. Plug it in and reload this page.'); return; }
     prompts = await api('prompts'); stats = st.stats;
     const cats = [...new Set(prompts.map(p => p.category))];
     for (const c of cats) { const o = document.createElement('option'); o.value = c; o.textContent = c.replace('_', ' '); $('catSel').appendChild(o); }
@@ -276,9 +279,9 @@ async function exprStatus() {
     if (!s.preview) { const h = document.createElement('span'); h.className = 'hint'; h.textContent = busy ? 'preview being made…' : 'no preview yet'; row.appendChild(h); }
     else {
       const a = document.createElement('a'); a.href = `/api/face/expressions/${s.session}/sheet`; a.target = '_blank'; a.textContent = 'See preview'; row.appendChild(a);
-      if (s.on_face) { const h = document.createElement('span'); h.style.color = 'var(--good)'; h.textContent = '✓ on the avatar\'s face'; row.appendChild(h); }
+      if (s.on_face) { const h = document.createElement('span'); h.style.color = 'var(--good)'; h.textContent = '✓ on Echo\'s face'; row.appendChild(h); }
       else {
-        const b = document.createElement('button'); b.textContent = 'Put on the avatar\'s face'; b.disabled = busy;
+        const b = document.createElement('button'); b.textContent = 'Put on Echo\'s face'; b.disabled = busy;
         b.onclick = async () => { b.disabled = true; await fetch(`/api/face/expressions/${s.session}/apply`, { method: 'POST' }); exprStatus(); };
         row.appendChild(b);
       }
@@ -289,13 +292,13 @@ async function exprStatus() {
   if (busy) setTimeout(exprStatus, 5000);
 }
 async function phoneStatus() {
-  try { const s = await (await fetch('/api/phone/status')).json();
+  try { const s = await (await fetch(withSubject('/api/phone/status'))).json();
     $('phoneStat').textContent = s.error ? s.error : `${s.sessions} sessions · ${s.kept_minutes} min kept` + (s.last ? ` · last ${s.last.slice(0, 8)}` : ''); } catch {}
 }
 $('phoneBtn').onclick = async () => {
   $('phoneBtn').disabled = true; $('phoneMsg').textContent = 'Copying… (keep the cable plugged in)'; $('phoneMsg').style.color = '';
   try {
-    const r = await fetch('/api/phone/sync', { method: 'POST' }), j = await r.json();
+    const r = await fetch(withSubject('/api/phone/sync'), { method: 'POST' }), j = await r.json();
     if (!r.ok) throw new Error(j.detail);
     const failed = Object.entries(j.failed);
     $('phoneMsg').textContent = `Copied ${j.copied.length} new session(s) (${(j.bytes / 1e6).toFixed(0)} MB, ${j.seconds}s)` +
@@ -308,6 +311,7 @@ $('phoneBtn').onclick = async () => {
 phoneStatus(); exprStatus();
 document.addEventListener('click', e => { const b = e.target.closest('button'); b && b.blur(); });  // keys go to the studio, not the last button
 init();
+if (SUBJECT) { document.querySelector('h1').textContent = 'AVATAR COLLECTOR · ' + SUBJECT.replace(/-/g, ' ').toUpperCase(); document.title = 'Avatar Collector · ' + SUBJECT; }
 </script>
 </body>
 </html>

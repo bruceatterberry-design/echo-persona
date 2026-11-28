@@ -22,7 +22,7 @@ def vec(store, m, v):
 
 def test_links_and_repeats_are_marked_not_hidden(store):
     a = store.save(Memory(content="the loved one loves her mom's apple pie."))
-    b = store.save(Memory(content="Sam's favourite food is apple pie."))
+    b = store.save(Memory(content="the loved one's favourite food is her mother's pot pie."))
     c = store.save(Memory(content="the owner talked about pies and dinner."))
     d = store.save(Memory(content="The rotary engine idea."))
     vec(store, a, [1, 0, 0]); vec(store, b, [0.99, 0.1, 0]); vec(store, c, [0.8, 0.6, 0]); vec(store, d, [0, 0, 1])
@@ -36,16 +36,16 @@ def test_links_and_repeats_are_marked_not_hidden(store):
 
 def test_one_answer_facts_that_differ_go_to_review(store):
     e = Entities(store, SEEDS)
-    a = store.save(Memory(content="the owner grew up in Springfield, Ohio."))
+    a = store.save(Memory(content="the owner grew up in Riverside, Ohio."))
     b = store.save(Memory(content="the owner grew up in Memphis."))
-    c = store.save(Memory(content="the owner is from Springfield."))
-    for m, place in ((a, "Springfield, Ohio"), (b, "Memphis"), (c, "Springfield")):
+    c = store.save(Memory(content="the owner is from Riverside."))
+    for m, place in ((a, "Riverside, Ohio"), (b, "Memphis"), (c, "Riverside")):
         e.apply(m, {"facts": [{"subject": "the owner", "predicate": "from", "object": place,
                                "quote": m.content.lower().rstrip(".")[6:]}]}, "t")
     asked = []
     judge = lambda x, y: (asked.append((x, y)) or (("Memphis" in x + y), "different hometown"))
     judged, flagged = consolidate.fact_conflicts(store, judge)
-    assert flagged == 2 and judged == 2                     # Springfield vs Springfield, Ohio is just more detail: not asked
+    assert flagged == 2 and judged == 2                     # Riverside vs Riverside, Ohio is just more detail: not asked
     assert len(store.open_conflicts()) == 2
     assert consolidate.fact_conflicts(store, judge) == (0, 0)   # never asks about the same pair twice
     assert consolidate.fact_conflicts(store, None) == (0, 0)

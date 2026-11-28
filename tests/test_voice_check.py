@@ -1,4 +1,4 @@
-"""Echo asks "Is that you, Pat?" when an unclear voice sounds most like the owner; "yes" teaches his room print."""
+"""Echo asks "Is that you, the owner?" when an unclear voice sounds most like the owner; "yes" teaches his room print."""
 import io
 import wave
 
@@ -51,7 +51,7 @@ def wav() -> bytes:
 def test_unclear_owner_is_asked_and_yes_teaches(tmp_path, monkeypatch):
     fake = FakeSpeakers()
     monkeypatch.setattr(core.server, "SpeakerID", lambda *a, **k: fake)
-    client = TestClient(create_app(PersonaConfig(owner_name="Pat", loved_one_name="Sam"), EchoBackend(), MemoryStore(tmp_path / "m.sqlite"), stt=FakeSTT()))
+    client = TestClient(create_app(PersonaConfig(), EchoBackend(), MemoryStore(tmp_path / "m.sqlite"), stt=FakeSTT()))
     heard = client.post("/api/stt?mode=direct", content=wav()).json()
     assert heard["speaker"] == "unknown"
     with client.websocket_connect("/ws") as ws:
@@ -60,12 +60,12 @@ def test_unclear_owner_is_asked_and_yes_teaches(tmp_path, monkeypatch):
         r = ws.receive_json()
         while r["type"] != "reply":
             r = ws.receive_json()
-        assert "Is that you, Pat?" in r["text"]                 # EchoBackend repeats the note it was given
+        assert "Is that you, the owner?" in r["text"]                 # EchoBackend repeats the note it was given
         ws.send_json({"text": "Yes, it's me", "speaker": "unknown"})
         r = ws.receive_json()
         while r["type"] != "reply":
             r = ws.receive_json()
-        assert r["text"] == "Thanks, Pat. I'll know your voice better now."
+        assert r["text"] == "Thanks, the owner. I'll know your voice better now."
     assert fake.added == [("owner", "confirmed")]
 
 
@@ -73,7 +73,7 @@ def test_confident_owner_adds_a_room_print_now_and_then(tmp_path, monkeypatch):
     fake = FakeSpeakers()
     fake.result = {**fake.result, "speaker": "owner", "score": 0.9, "gap": 0.4}
     monkeypatch.setattr(core.server, "SpeakerID", lambda *a, **k: fake)
-    client = TestClient(create_app(PersonaConfig(owner_name="Pat", loved_one_name="Sam"), EchoBackend(), MemoryStore(tmp_path / "m.sqlite"), stt=FakeSTT()))
+    client = TestClient(create_app(PersonaConfig(), EchoBackend(), MemoryStore(tmp_path / "m.sqlite"), stt=FakeSTT()))
     for _ in range(3):
         client.post("/api/stt?mode=direct", content=wav())
     assert fake.added == [("owner", "auto")]                        # once, then not again for 6 hours
@@ -83,7 +83,7 @@ def test_loved_one_or_unclear_loved_one_never_grows_owner(tmp_path, monkeypatch)
     fake = FakeSpeakers()
     fake.result = {**fake.result, "best": "loved_one", "scores": {"owner": 0.25, "loved_one": 0.41}}
     monkeypatch.setattr(core.server, "SpeakerID", lambda *a, **k: fake)
-    client = TestClient(create_app(PersonaConfig(owner_name="Pat", loved_one_name="Sam"), EchoBackend(), MemoryStore(tmp_path / "m.sqlite"), stt=FakeSTT()))
+    client = TestClient(create_app(PersonaConfig(), EchoBackend(), MemoryStore(tmp_path / "m.sqlite"), stt=FakeSTT()))
     client.post("/api/stt?mode=direct", content=wav())
     with client.websocket_connect("/ws") as ws:
         ws.receive_json()
@@ -91,7 +91,7 @@ def test_loved_one_or_unclear_loved_one_never_grows_owner(tmp_path, monkeypatch)
         r = ws.receive_json()
         while r["type"] != "reply":
             r = ws.receive_json()
-        assert "Is that you, Pat?" not in r["text"]
+        assert "Is that you, the owner?" not in r["text"]
     assert fake.added == []
 
 
@@ -110,27 +110,24 @@ def said(client, text, result, fake):
 def test_saying_your_name_gives_a_voice_sample(tmp_path, monkeypatch):
     fake = FakeSpeakers()
     monkeypatch.setattr(core.server, "SpeakerID", lambda *a, **k: fake)
-    # one persistent client (one event loop) for the HTTP call and the WebSockets: separate short-lived loops
-    # occasionally lost a message between them (a test-client race, about 1 run in 5 under load)
-    with TestClient(create_app(PersonaConfig(owner_name="Pat", loved_one_name="Sam"), EchoBackend(),
-                               MemoryStore(tmp_path / "m.sqlite"), stt=FakeSTT())) as client:
-        said(client, "This is Pat.", {"scores": {"owner": 0.41, "loved_one": 0.30}, "best": "owner"}, fake)
-        assert fake.added == [("owner", "said")]
-        said(client, "Hi Echo, it's Sam", {"scores": {"owner": 0.30, "loved_one": 0.45}, "best": "loved_one"}, fake)
-        assert fake.added[-1] == ("loved_one", "said")
-        said(client, "This is Pat", {"speaker": "loved_one", "scores": {"owner": 0.40, "loved_one": 0.85}, "best": "loved_one"}, fake)
-        assert len(fake.added) == 2                                                # clearly the loved one joking: no sample
-        said(client, "It's Pat's birthday", {"scores": {"owner": 0.41, "loved_one": 0.30}}, fake)
-        assert len(fake.added) == 2
+    client = TestClient(create_app(PersonaConfig(), EchoBackend(), MemoryStore(tmp_path / "m.sqlite"), stt=FakeSTT()))
+    said(client, "This is the owner.", {"scores": {"owner": 0.41, "loved_one": 0.30}, "best": "owner"}, fake)
+    assert fake.added == [("owner", "said")]
+    said(client, "Hi Echo, it's the loved one", {"scores": {"owner": 0.30, "loved_one": 0.45}, "best": "loved_one"}, fake)
+    assert fake.added[-1] == ("loved_one", "said")
+    said(client, "This is the owner", {"speaker": "loved_one", "scores": {"owner": 0.40, "loved_one": 0.85}, "best": "loved_one"}, fake)
+    assert len(fake.added) == 2                                                    # clearly the loved one joking: no sample
+    said(client, "It's the owner's birthday", {"scores": {"owner": 0.41, "loved_one": 0.30}}, fake)
+    assert len(fake.added) == 2
 
 
 def test_typed_name_gives_no_sample(tmp_path, monkeypatch):
     fake = FakeSpeakers()
     monkeypatch.setattr(core.server, "SpeakerID", lambda *a, **k: fake)
-    client = TestClient(create_app(PersonaConfig(owner_name="Pat", loved_one_name="Sam"), EchoBackend(), MemoryStore(tmp_path / "m.sqlite"), stt=FakeSTT()))
+    client = TestClient(create_app(PersonaConfig(), EchoBackend(), MemoryStore(tmp_path / "m.sqlite"), stt=FakeSTT()))
     with client.websocket_connect("/ws") as ws:
         ws.receive_json()
-        ws.send_json({"text": "This is Pat"})                                    # typed: no voice, no speaker
+        ws.send_json({"text": "This is the owner"})                                    # typed: no voice, no speaker
         while ws.receive_json()["type"] != "reply":
             pass
     assert fake.added == []
@@ -152,8 +149,8 @@ def test_after_yes_echo_remembers_and_stops_asking(tmp_path, monkeypatch):
     with client.websocket_connect("/ws") as ws:
         ws.receive_json()
         client.post("/api/stt?mode=direct", content=wav())
-        assert "Is that you" in reply(ws, "what a lovely evening")
-        assert reply(ws, "Yes, it is.") == "Thanks. I'll know your voice better now."   # no owner name set
+        assert "Is that you, the owner?" in reply(ws, "what a lovely evening")
+        assert reply(ws, "Yes, it is.") == "Thanks, the owner. I'll know your voice better now."
         for line in ("tell me about the lake", "and the fishing?", "thanks"):
             client.post("/api/stt?mode=direct", content=wav())      # still an unclear voice each time
             assert "Is that you" not in reply(ws, line)

@@ -19,7 +19,7 @@ from memory.store import MemoryStore
     "Which of those two was at night?",
     "Is that Milo in it?",
     "Who took them?",
-    "This is Alex. Where was that taken?",                 # an introduction first doesn't hide the follow-up
+    "This is the owner. Where was that taken?",                 # an introduction first doesn't hide the follow-up
     "It's cold in that photo, isn't it?",                   # weather words, but "that photo" points back
 ])
 def test_real_follow_ups_still_use_the_previous_message(text):
@@ -28,13 +28,13 @@ def test_real_follow_ups_still_use_the_previous_message(text):
 
 
 @pytest.mark.parametrize("text,why", [
-    ("This is Alex, testing. It's freezing in here.", "weather_or_time_it"),   # 11-03: pulled in 3 bridge photos
+    ("This is the owner, testing. It's freezing in here.", "weather_or_time_it"),   # 11-03: pulled in 3 bridge photos
     ("It's freezing in here.", "weather_or_time_it"),
     ("What time is it?", "weather_or_time_it"),
     ("How's it going?", "weather_or_time_it"),
     ("It is getting late.", "weather_or_time_it"),
-    ("This is Alex.", "intro_only"),
-    ("This is Alex, testing. How many photos of Milo do I have?", "stands_alone"),
+    ("This is the owner.", "intro_only"),
+    ("This is the owner, testing. How many photos of Milo do I have?", "stands_alone"),
     ("Tell me about our trip to the dam", "stands_alone"),
 ])
 def test_not_follow_ups(text, why):
@@ -79,7 +79,7 @@ def test_any_model_request_outside_the_conversation_marks_the_cache(monkeypatch)
     from core import llm
     monkeypatch.setattr(httpx, "post", lambda *a, **k: type("R", (), {"status_code": 200})())
     assert sched.SCHED.cache_disturbed is None
-    llm._post("http://x/api/chat", {}, 1)                                   # e.g. Sam's writing (not a job)
+    llm._post("http://x/api/chat", {}, 1)                                   # e.g. the loved one's writing (not a job)
     assert sched.SCHED.cache_disturbed["by"] == "other"
     assert sched.SCHED.cache_restored()["by"] == "other" and sched.SCHED.cache_disturbed is None
     sched.SCHED.cache_used("warm")                                          # the re-read itself doesn't count
@@ -211,19 +211,19 @@ def test_warm_reads_only_what_comes_before_the_stand_in_message():
     assert sent["body"]["options"]["num_predict"] == 1
 
 
-# ---- Phase 8: Alex's lessons in action ----
+# ---- Phase 8: the owner's lessons in action ----
 @pytest.mark.parametrize("step", [1, 2, 3, 5, 8, 50])
 @pytest.mark.parametrize("reply,want", [
-    ("[smiling] That sounds wonderful, Alex. It is always good to share a nice dinner with Sam.",
-     "It is always good to share a nice dinner with Sam."),
-    ("That is wonderful news, Alex! Seeing those purple clematis climb must look beautiful.",
+    ("[smiling] That sounds wonderful, the owner. It is always good to share a nice dinner with the loved one.",
+     "It is always good to share a nice dinner with the loved one."),
+    ("That is wonderful news, the owner! Seeing those purple clematis climb must look beautiful.",
      "Seeing those purple clematis climb must look beautiful."),
-    ("That's wonderful to hear, Alex; it sounds like a good day.", "It sounds like a good day."),
-    ("That sounds like a wonderful way to spend your childhood, Alex. Fixing cars taught you a lot.",   # content: kept
-     "That sounds like a wonderful way to spend your childhood, Alex. Fixing cars taught you a lot."),
+    ("That's wonderful to hear, the owner; it sounds like a good day.", "It sounds like a good day."),
+    ("That sounds like a wonderful way to spend your childhood, the owner. Fixing cars taught you a lot.",   # content: kept
+     "That sounds like a wonderful way to spend your childhood, the owner. Fixing cars taught you a lot."),
     ("That is wonderful news about the trellis; it looks great.", "That is wonderful news about the trellis; it looks great."),
-    ("That sounds wonderful, Alex.", "That sounds wonderful, Alex."),                       # nothing else: kept
-    ("Thanks, Alex. I'm glad.", "Thanks, Alex. I'm glad."),
+    ("That sounds wonderful, the owner.", "That sounds wonderful, the owner."),                       # nothing else: kept
+    ("Thanks, the owner. I'm glad.", "Thanks, the owner. I'm glad."),
     ("It's raining here.", "It's raining here."),
 ])
 def test_stock_opener_is_dropped_only_when_it_is_nothing_else(reply, want, step):
@@ -237,18 +237,18 @@ def test_stock_opener_is_dropped_only_when_it_is_nothing_else(reply, want, step)
 def test_opener_filter_is_off_unless_asked():
     from core.schema import StreamParser
     p = StreamParser()
-    p.feed("That sounds wonderful, Alex. It was fun.")
-    assert p.finish().text == "That sounds wonderful, Alex. It was fun."
+    p.feed("That sounds wonderful, the owner. It was fun.")
+    assert p.finish().text == "That sounds wonderful, the owner. It was fun."
 
 
-def test_style_reminder_uses_the_owners_own_lessons_for_statements_only():
+def test_style_reminder_uses_owners_own_lessons_for_statements_only():
     from core import development as dev
     lessons = [{"id": 2, "text": "I vary how I begin my replies.", "active": True},
                {"id": 4, "text": "I don't end every reply with a question. I ask one only when I really want to know.",
                 "active": True},
                {"id": 7, "text": "I talk like a person: no narrating or summarizing what they just said.", "active": True},
                {"id": 9, "text": "I don't end every reply with a question (old).", "active": False}]
-    n = dev.reminder("Sam and I had a really nice dinner tonight.", lessons)
+    n = dev.reminder("the loved one and I had a really nice dinner tonight.", lessons)
     assert n.startswith("[Style note:") and "end every reply with a question. I ask" in n and "narrating" in n
     assert "vary how I begin" not in n and "(old)" not in n          # openings: the filter; inactive: never
     assert "end every reply" not in dev.reminder("I fixed the trellis.", lessons, asking_hint=True)
@@ -266,7 +266,7 @@ def test_lesson_report_before_and_since(tmp_path):
     for i in range(30):
         turns += [{"role": "user", "content": "I fixed it.", "ts": t0 + 60 + i},
                   {"role": "assistant", "content": f"How did you do {i}?", "ts": t0 + 60 + i}]
-    turns += [{"role": "user", "content": "This is Alex, testing.", "ts": t0 + 999},
+    turns += [{"role": "user", "content": "This is the owner, testing.", "ts": t0 + 999},
               {"role": "assistant", "content": "Okay?", "ts": t0 + 999}]          # test turns don't count
     les = [{"id": 4, "text": "I don't end every reply with a question.", "added": "2026-11-02 07:19", "active": True},
            {"id": 1, "text": "Poems: title and author first.", "added": "2026-11-01 22:01", "active": True}]
@@ -295,7 +295,7 @@ def test_layers_and_development_endpoints(tmp_path):
 
 # 2026-11-05: short answers with nothing of their own → no memory search (they pulled in weather notes and a poem)
 @pytest.mark.parametrize("text", ["No problem.", "Yes, it would.", "It was.", "Yes, it is.", "That's okay.", "Okay",
-                                  "Thanks, Echo!", "Yes, there were, quite a few."])
+                                  "Thanks, the owner!", "Yes, there were, quite a few."])
 def test_small_talk_skips_memory_search(text):
     p, q = executive.plan_turn(text, "I don't have a sticker right now.")
     assert q == "" and p.query == "none" and p.query_why == "small_talk"
@@ -311,3 +311,20 @@ def test_content_still_searches(text):
 
 def test_small_talk_only_in_chat():
     assert executive.plan_turn("Yes, it is.", None, kind="memory")[1] == "Yes, it is."
+
+
+def test_instructions_stay_the_same_between_rereads_so_the_next_question_is_not_cold(tmp_path):
+    """Found 2026-11-12 on the tablet: background jobs changed the notes/people pack inside Echo's instructions after almost every turn, so each question
+    re-read the whole 8,000-token prompt (30-40 s). The changing parts are frozen until a deliberate re-read (which also warms the new text)."""
+    from memory.store import Memory
+    store = MemoryStore(tmp_path / "m.sqlite")
+    app = create_app(PersonaConfig(), EchoBackend(), store)
+    first = app.state.build_messages("How are you doing today?", "owner")
+    store.add(Memory(content="On Thursday I talked with the owner about plugins.", kind="summary", status="confirmed", confidence=0.9, source="conversation"))
+    again = app.state.build_messages("How are you doing today?", "owner")
+    assert again[0]["content"] == first[0]["content"]                                   # a new note did not change the start of the prompt
+    assert "talked with the owner about plugins" not in again[0]["content"]
+    warm = app.state.build_messages("Hello.", warm_only=True, refresh=True)             # the deliberate re-read picks it up (and reads it into the model)
+    assert "talked with the owner about plugins" in warm[0]["content"]
+    after = app.state.build_messages("How are you doing today?", "owner")
+    assert after[0]["content"] == warm[0]["content"]                                    # and from then on the next prompt starts exactly like the warmed one

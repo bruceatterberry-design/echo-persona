@@ -177,17 +177,26 @@ class Learner:
         """Read queued jobs (in quiet time). Returns how many were finished."""
         rows = self.store.db.execute("SELECT * FROM learn_jobs WHERE status='queued' AND original IS NOT NULL ORDER BY id LIMIT ?", (limit,)).fetchall()
         for job in rows:
+            n = 0
             try:
                 text = read_text(self.root / job["original"])
-                n = 0
                 for a, b, piece in passages(text):
                     m, dup = self.store.add(Memory(
                         kind="knowledge", status="learned", confidence=0.7, source=f"learned:{job['id']}",
                         span=f"chars:{a}-{b}", content=f"From “{job['title']}”: {piece}"[:2000]))
                     n += not dup
                 self._set(job["id"], status="done", passages=n, error=None)
-            except Exception as e:   # a damaged or unreadable file: said plainly, nothing half-saved is hidden
-                self._set(job["id"], status="failed", error=str(e)[:300])
+            except Exception as e:   # a damaged or unreadable file
+                # 11-17 review: passages saved before the failure stayed searchable and the job was never tried again. Hide the partial text, then retry up to 3 times.
+                for (mid,) in self.store.db.execute("SELECT id FROM memories WHERE source=? AND hidden IS NULL", (f"learned:{job['id']}",)).fetchall():
+                    self.store.forget(mid, by="auto:learn", reason="learning this document failed part-way")
+                import re as _re
+                m = _re.match(r"retry (\d+)/3", job["error"] or "")
+                tries = (int(m.group(1)) if m else 0) + 1
+                if tries < 3 and (n > 0 or isinstance(e, (OSError, TimeoutError))):     # part-way or a passing problem: worth another go; a damaged file is not
+                    self._set(job["id"], status="queued", error=f"retry {tries}/3: {str(e)[:250]}")
+                else:
+                    self._set(job["id"], status="failed", error=f"gave up after 3 tries: {str(e)[:250]}")
         return len(rows)
 
     def _set(self, jid: int, **fields) -> None:

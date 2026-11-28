@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0: Code snapshot, read-only (2026-11-28)
+
+- A scrubbed snapshot of Echo's newest code, published on the `sweetie-sync-1.3.0` branch for reading and review. It is not a drop-in upgrade for `main`.
+- Includes the changes made since 1.2.0, among them: topic cards that follow the conversation, the dialogue manager and awareness, memory notes diet, answer book, camera watch, and the evolution engine.
+- Does not include any access to the author's Mesh (set up your own), the teacher and document tools, or any personal settings.
+- Full list of updates: `docs/releases/v1.3.0.md`.
+
 Echo Persona 1.0.0 is out of beta. Keep backups of your data.
 
 ## 1.2.0: Echo Mesh (2026-11-18)

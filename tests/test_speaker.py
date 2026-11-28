@@ -114,7 +114,7 @@ class Capture(EchoBackend):
             yield p
 
 
-def test_chat_gets_voice_note_and_loved_one_memories_are_marked(tmp_path, sid):
+def test_chat_gets_voice_note_and_loved_one_memories_are_told_by_loved_one(tmp_path, sid):
     sid.enroll("loved_one", [tone(300)], ["b"])
     b = Capture()
     cfg = PersonaConfig(memory_db=str(tmp_path / "m.sqlite"))
@@ -133,9 +133,9 @@ def test_chat_gets_voice_note_and_loved_one_memories_are_marked(tmp_path, sid):
         while ws.receive_json().get("state") != "idle":
             pass
     users = [m[-1]["content"] for m in b.seen]
-    assert users[0].startswith("[Recognised by voice: my loved one is speaking]")
+    assert users[0].startswith("[Recognised by voice: the loved one is speaking]")
     assert not users[1].startswith("[") and not users[2].startswith("[")
-    assert "told by loved one" in b.seen[1][0]["content"]                       # her memory, marked as hers
+    assert "told by the loved one" in b.seen[1][0]["content"]                       # her memory, marked as hers
     assert all(t["content"].startswith(("Remember", "What", "Typed")) or t["role"] == "assistant"
                for t in store.recent_turns(20))                           # stored conversation = what was said
 

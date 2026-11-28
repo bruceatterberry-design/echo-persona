@@ -147,7 +147,7 @@ def test_echo_gets_the_document_only_for_its_owner(tmp_path, monkeypatch):
     c = TestClient(create_app(PersonaConfig(), be, MemoryStore(tmp_path / "m.sqlite")))
 
     def ask(user, msg):
-        with c.websocket_connect(f"/ws?client=phone&user={user}") as ws:
+        with c.websocket_connect(f"/ws?client=phone&user={user}", headers={"x-echolink-key": c.app.state.phone_key}) as ws:
             ws.receive_json()
             ws.send_json(msg)
             while not ((m := ws.receive_json())["type"] == "state" and m["state"] == "idle"):
@@ -166,7 +166,7 @@ def test_task_notes_only_names_and_owner_only(tmp_path, monkeypatch):
     from echolink.app import from_phone
     assert phone_task({"task": {"kind": "text_draft", "who": "the loved one <script>"}}) == {"kind": "text_draft", "who": "the loved one script"}
     assert phone_task({"task": {"kind": "dial", "who": "x"}}) is None and phone_task({"task": "x"}) is None
-    assert task_note({"kind": "call_prep", "who": "Joe"}, "owner").startswith("[Call prep: the owner is about to call Joe")
+    assert task_note({"kind": "call_prep", "who": "Mike"}, "owner").startswith("[Call prep: the owner is about to call Mike")
     assert "Write ONLY the message" in task_note({"kind": "text_draft", "who": "the loved one"}, "owner")
     out = json.loads(from_phone(json.dumps({"text": "say I'm late", "task": {"kind": "text_draft", "who": "the loved one",
                                                                               "number": "+15551234"}})))
@@ -174,7 +174,7 @@ def test_task_notes_only_names_and_owner_only(tmp_path, monkeypatch):
     monkeypatch.setenv("ECHO_EDIM", "off")
     be = Seeing()
     c = TestClient(create_app(PersonaConfig(), be, MemoryStore(tmp_path / "m.sqlite")))
-    with c.websocket_connect("/ws?client=phone&user=owner") as ws:
+    with c.websocket_connect("/ws?client=phone&user=owner", headers={"x-echolink-key": c.app.state.phone_key}) as ws:
         ws.receive_json()
         ws.send_json({"text": "tell her I'm running late", "task": {"kind": "text_draft", "who": "the loved one"}})
         while not ((m := ws.receive_json())["type"] == "state" and m["state"] == "idle"):
@@ -182,7 +182,7 @@ def test_task_notes_only_names_and_owner_only(tmp_path, monkeypatch):
     assert "[Text message: the owner wants to text the loved one" in be.seen[-1][-1]["content"]
     with c.websocket_connect("/ws") as ws:                                         # the Mac window can't set tasks
         ws.receive_json()
-        ws.send_json({"text": "hello", "task": {"kind": "call_prep", "who": "Joe"}})
+        ws.send_json({"text": "hello", "task": {"kind": "call_prep", "who": "Mike"}})
         while not ((m := ws.receive_json())["type"] == "state" and m["state"] == "idle"):
             pass
     assert "[Call prep" not in be.seen[-1][-1]["content"]
@@ -191,9 +191,9 @@ def test_task_notes_only_names_and_owner_only(tmp_path, monkeypatch):
 def test_call_notes_per_person(linkenv):
     link, docs, pub = linkenv
     owner, loved_one = session_for(link, pub, "owner"), session_for(link, pub, "loved_one")
-    r = pub.post("/v1/calls/notes", json={"who": "Joe", "text": "Joe will bring the trailer Saturday."}, headers=owner)
+    r = pub.post("/v1/calls/notes", json={"who": "Mike", "text": "Mike will bring the trailer Saturday."}, headers=owner)
     assert r.status_code == 200
-    assert pub.get("/v1/calls/notes", headers=owner).json()["notes"][0]["who"] == "Joe"
+    assert pub.get("/v1/calls/notes", headers=owner).json()["notes"][0]["who"] == "Mike"
     assert pub.get("/v1/calls/notes", headers=loved_one).json()["notes"] == []
     assert pub.post("/v1/calls/notes", json={"text": " "}, headers=owner).status_code == 400
     p = link.data.parent / "calls" / "owner" / "notes.jsonl"

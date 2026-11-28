@@ -1,0 +1,8 @@
+{
+  "enabled": true,
+  "stable_days": 180,
+  "volatile_hours": 6,
+  "max_answers": 20000,
+  "import_days": 365,
+  "match": 0.8
+}

@@ -61,7 +61,7 @@ def check_url(url: str) -> None:
     host = (parts.hostname or "").rstrip(".").lower()
     if not host:
         raise UnsafeAddress("that address has no site name")
-    if host == "localhost" or host.endswith((".localhost", ".local", ".internal", ".lan", ".home.arpa", ".ts.net")):
+    if name_blocked(host):
         raise UnsafeAddress(f"{host} is on this Mac or the home network, not the internet")
     try:
         addrs = [host] if _is_ip(host) else _resolve(host)
@@ -69,10 +69,25 @@ def check_url(url: str) -> None:
         raise FetchError(f"I couldn't find the site {host}") from None
     for a in addrs:
         ip = ipaddress.ip_address(a.split("%")[0])
-        if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
-            ip = ip.ipv4_mapped
-        if not ip.is_global or ip.is_multicast:
+        if not ip_is_public(ip):
             raise UnsafeAddress(f"{host} points to a private address ({ip}), not the internet")
+
+
+# The two rules for "is this the public internet", shared by the page reader and the browser's egress proxy (core/egress_proxy.py): one copy, not two.
+BLOCKED_SUFFIXES = (".localhost", ".local", ".internal", ".lan", ".home.arpa", ".ts.net")
+
+
+def name_blocked(host: str) -> bool:
+    """Names that only mean this Mac or the home network."""
+    h = (host or "").rstrip(".").lower()
+    return h == "localhost" or h.endswith(BLOCKED_SUFFIXES)
+
+
+def ip_is_public(ip) -> bool:
+    """A globally routable address: not loopback, private, link-local (169.254, the cloud metadata address), Tailscale/CGNAT, multicast or reserved."""
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return bool(ip.is_global and not ip.is_multicast)
 
 
 def _is_ip(host: str) -> bool:

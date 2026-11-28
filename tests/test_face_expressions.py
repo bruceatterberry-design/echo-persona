@@ -21,11 +21,11 @@ def test_current_atlas_picks_newest_finished(tmp_path):
 
 def test_sessions_and_status(tmp_path):
     phone = tmp_path / "raw" / "phone"
-    a, b = phone / "20260101-120000", phone / "20260101-110000"
+    a, b = phone / "20261029-075901", phone / "20261029-075826"
     a.mkdir(parents=True); b.mkdir()
     _take(a, 1, "photo-joy", "joy"); _take(a, 2, "face-joy", "joy")
     _take(b, 1, "photo-joy", "joy")                          # a photo alone isn't enough
-    assert expressions.sessions(tmp_path) == ["20260101-120000"]
+    assert expressions.sessions(tmp_path) == ["20261029-075901"]
     face = tmp_path / "derived" / "face"
     pv = face / "expressions-v1"; pv.mkdir(parents=True)
     (pv / "expression-deltas.json").write_text(json.dumps({"session": str(a), "deltas": {}}))
@@ -34,4 +34,4 @@ def test_sessions_and_status(tmp_path):
     (face / "atlas-v6" / "atlas.json").write_text(json.dumps({"expressions": ["neutral", "joy"], "carried_expressions":
                                                               {"from": str(pv / "expression-deltas.json")}}))
     st = expressions.status(tmp_path)
-    assert st["atlas"] == "atlas-v6" and st["sessions"] == [{"session": "20260101-120000", "preview": True, "on_face": True}]
+    assert st["atlas"] == "atlas-v6" and st["sessions"] == [{"session": "20261029-075901", "preview": True, "on_face": True}]

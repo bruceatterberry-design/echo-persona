@@ -5,17 +5,18 @@ really points to are kept (three good memories beat eight loose ones):
 
   * meaning:  nomic-embed-text cosine (as before), kept from MEANING_MIN, or a little lower for a named person/thing;
   * words:    FTS5 on the message's meaningful words; kept with 2 shared words, or 1 for a named person/thing;
-  * who/what: people, places and things named in the message (aliases: "Sammy" → the loved one), "my/I" → whoever is speaking
+  * who/what: people, places and things named in the message (aliases: "Laurie" → the loved one), "my/I" → whoever is speaking
               (recognised by voice), "you/your" → Echo. A frequent name (the owner, the loved one, Echo) only counts together with
-              something else in common; a rare one ("Jordan Price", "Biscuit") or "tell me about X" is enough on its own;
+              something else in common; a rare one ("Pat Jones", "Milo") or "tell me about X" is enough on its own;
   * when:     "yesterday", "on Thursday", "October 29", "this morning", "3 days ago", "last Christmas" → the
               conversations in that time → the notes made from them (Phase 1 spans).
 
-Also returns compact facts about the named people/things ("Sam: married to the owner; a nurse; middle name Lee"),
+Also returns compact facts about the named people/things ("the loved one: married to the owner; a teacher; middle name Lee"),
 for the prompt. Everything is local; no network except the query vector the caller already made.
 """
 from __future__ import annotations
 
+import os
 import re
 import time
 from dataclasses import dataclass, field
@@ -25,6 +26,33 @@ from memory import archive, dreamlinks
 from memory.entities import Entities, norm
 from memory.store import Memory, MemoryStore
 
+def _insights_on() -> bool:
+    """Phase 6: ECHO_INSIGHTS=1/0 wins, else config/evolution.json {"insights": true}."""
+    env = os.environ.get("ECHO_INSIGHTS")
+    if env is not None:
+        return env == "1"
+    try:
+        import json
+        from pathlib import Path
+        return bool(json.loads((Path(__file__).resolve().parents[1] / "config" / "evolution.json").read_text()).get("insights"))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _related_on() -> bool:
+    """Phase 2: ECHO_RELATED=1/0 wins, else config/evolution.json {"related": true}."""
+    env = os.environ.get("ECHO_RELATED")
+    if env is not None:
+        return env == "1"
+    try:
+        import json
+        from pathlib import Path
+        return bool(json.loads((Path(__file__).resolve().parents[1] / "config" / "evolution.json").read_text()).get("related"))
+    except (OSError, ValueError):
+        return False
+
+
+RELATED_MIN = 0.8         # Phase 2: how close a 'related' neighbour must be (memory/consolidate.py weights)
 MEANING_MIN = 0.62        # same as before (core/server.py): below this, matches were mostly unrelated
 MEANING_WITH_NAME = 0.55  # a named person/thing in common lowers the bar a little
 STANDOUT_Z = 2.0          # meaning alone counts only if the memory stands out from all others (z-score); measured
@@ -43,7 +71,7 @@ WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", 
 MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october",
           "november", "december"]
 FACT_WORDS = {"married_to": "married to", "is_a": "a", "has_name": "name", "likes": "likes", "dislikes": "dislikes",
-              "favorite": "favourite", "lives_in": "lives in", "from": "hometown", "works_as": "works as",
+              "favorite": "favourite", "lives_in": "lives in", "from": "hometown", "works_as": "works as", "worked_as": "worked as", "worked_at": "worked at",
               "first_job": "first job", "owns": "has", "pet_of": "pet of", "created": "made", "created_by": "made by",
               "interested_in": "interested in", "values": "values", "believes": "believes", "cannot": "can't",
               "can": "can", "wants": "wants", "teaches": "teaches", "parent_of": "parent of", "child_of": "child of",
@@ -55,7 +83,7 @@ INVERSE = {"created": "created_by", "created_by": "created", "married_to": "marr
            "owns": "pet_of", "pet_of": "owns"}
 # question words → the kinds of fact that answer them (to put the right facts first)
 ASKS = {"married_to": r"married|wife|husband|spouse", "has_name": r"name|called", "lives_in": r"live|address|home",
-        "from": r"\bfrom\b|hometown|gr[eo]w(ing)? up|raised|childhood|born", "works_as": r"job|work|do for a living|career", "first_job": r"first job",
+        "from": r"\bfrom\b|hometown|gr[eo]w(ing)? up|raised|childhood|born", "works_as": r"job|work|do for a living|career", "worked_as": r"job|work|jobs|career|did for a living", "worked_at": r"job|work|employer|company", "first_job": r"first job",
         "is_a": r"what is|who is|what are|who are|what does .* do|teach|job|work", "likes": r"like|love|enjoy|favou?rite|prefer",
         "favorite": r"favou?rite", "owns": r"pet|cat|dog|own|have", "pet_of": r"pet|cat|dog",
         "created": r"made|created|built|designed", "created_by": r"made|created|built|designed|who made",
@@ -76,6 +104,7 @@ class Hit:
     memory: Memory
     score: float
     why: list[str] = field(default_factory=list)
+    z: float | None = None   # how many spreads above the rest this memory's similarity stands (Orion Stage 2; not in `why`, so labels are unchanged)
 
 
 @dataclass
@@ -85,6 +114,7 @@ class Result:
     when: tuple[float, float] | None
     facts: dict[str, list[str]]          # entity name → short fact lines
     ms: float = 0.0
+    insight: dict | None = None          # Phase 6: at most one approved dream insight built from a retrieved memory (memory/insights.py); never a memory or fact
 
 
 def time_range(text: str, now: float) -> tuple[float, float] | None:
@@ -102,6 +132,8 @@ def time_range(text: str, now: float) -> tuple[float, float] | None:
         return span(day0)
     if (m := re.search(r"\b(\d+|two|three|four|five|six) days ago\b", t)):
         n = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6}.get(m.group(1)) or int(m.group(1))
+        if n > 36500:                                       # "99999999999 days ago" overflowed the calendar and crashed the reply (11-17)
+            return None
         return span(day0 - timedelta(days=n))
     if re.search(r"\blast week\b", t):
         return span(day0 - timedelta(days=7 + d.weekday()), day0 - timedelta(days=d.weekday()))
@@ -112,8 +144,12 @@ def time_range(text: str, now: float) -> tuple[float, float] | None:
         return span(datetime(year, 12, 25))
     if (m := re.search(rf"\b({'|'.join(MONTHS)}|{'|'.join(x[:3] for x in MONTHS)})\.? (\d{{1,2}})(st|nd|rd|th)?\b", t)):
         mon = next(i for i, x in enumerate(MONTHS) if x.startswith(m.group(1)[:3])) + 1
-        day = datetime(d.year, mon, int(m.group(2)))
-        return span(day if day <= d else day.replace(year=d.year - 1))
+        # 11-17: "February 30", "April 31", "March 45" or February 29 in a year without one is not a date: there is no time range to look in (it used to crash the whole reply)
+        try:
+            day = datetime(d.year, mon, int(m.group(2)))
+            return span(day if day <= d else day.replace(year=d.year - 1))
+        except ValueError:
+            return None
     if (m := re.search(rf"\b(on |last )?({'|'.join(WEEKDAYS)})\b", t)):
         back = (d.weekday() - WEEKDAYS.index(m.group(2))) % 7 or (7 if m.group(1) == "last " else 0)
         return span(day0 - timedelta(days=back))
@@ -125,6 +161,7 @@ class Retriever:
         from memory.vindex import VectorIndex
         self.store, self.ents, self.db, self.embed_model = store, ents, store.db, embed_model
         self.index = VectorIndex(store, embed_model) if embed_model else None   # exact up to 50k, FAISS beyond
+        self.precision = None   # Orion Stage 2: a core.feeling.Ledger, set only when ECHO_FEELING is "on"; None = exactly as before
 
     # ---- who/what is the message about ----
     def named(self, text: str, speaker: str | None) -> list[dict]:
@@ -132,7 +169,7 @@ class Retriever:
         found: dict[int, dict] = {}
         i = 0
         while i < len(toks):
-            for n in (4, 3, 2, 1):   # longest name first: "sam lee smith" before "loved_one"
+            for n in (4, 3, 2, 1):   # longest name first: "loved_one Lee " before "loved_one"
                 if i + n <= len(toks) and (eid := self.ents.find(" ".join(toks[i:i + n]))):
                     found.setdefault(eid, {"id": eid, "how": "named"})
                     i += n - 1
@@ -197,7 +234,7 @@ class Retriever:
         names = self.named(text, speaker)
         name_words = {w for e in names for w in words(e["name"])} | {w for e in names for w in norm(e["name"]).split()}
         topic = {stem(w) for w in q_words - name_words}
-        m_about = ABOUT.search(text.lower().strip())   # "who is Jordan Price?" — the name is the whole rest
+        m_about = ABOUT.search(text.lower().strip())   # "who is Pat Jones?" — the name is the whole rest
         about = bool(m_about) and any(self.ents.find(re.sub(r"'s$", "", m_about.group(1))) == e["id"] for e in names)
         lists: dict[str, list[int]] = {}
         why: dict[int, list[str]] = {}
@@ -229,7 +266,10 @@ class Retriever:
             for r in self.db.execute(
                 f"SELECT f.memory_id FROM facts f JOIN memories m ON m.id=f.memory_id WHERE f.{side}=? AND f.predicate=? "
                 f"AND f.retired IS NULL AND m.hidden IS NULL ORDER BY f.memory_id DESC LIMIT 100", (e["id"], p))))
-        when = time_range(text, now)
+        try:
+            when = time_range(text, now)
+        except (ValueError, OverflowError):      # safety net: a phrase that looks like a date but is not one must never take the whole reply down (11-17)
+            when = None
         if when:
             eps = archive.episodes(self.store, when[0], when[1], limit=200)
             lists["when"] = [m.id for m in archive.notes_for_turns(self.store, min(e["first_turn"] for e in eps),
@@ -266,13 +306,27 @@ class Retriever:
             if not reasons:
                 continue   # nothing in the message really points here
             boost = (1.1 if m.status == "confirmed" else 1.0) * (1 + 0.5 * len(shared)) * (1 + sims.get(mid, 0))
-            hits.append(Hit(m, sc * boost, reasons))
+            if self.precision is not None and mid in zs:   # per-hit precision x (0.5 + 0.5 z): a gain on trust, alongside the 1.1 boost
+                boost *= 0.5 + self.precision.weight_z("retrieval", zs[mid])
+            hits.append(Hit(m, sc * boost, reasons, z=zs.get(mid)))
         hits.sort(key=lambda h: -h.score)
         hits = [h for h in hits if h.score >= KEEP_FRACTION * hits[0].score] if hits else hits
         if when:   # a time question: keep the conversation's notes in the order they happened
             timed = [h for h in hits if "time" in h.why]
             hits = timed + [h for h in hits if "time" not in h.why]
         hits = hits[:k]
+        if hits and len(hits) < k and _related_on():   # Phase 2: a neighbour in the relations graph (consolidate.related), at most one, only if there's room
+            try:
+                from memory import consolidate
+                have = {h.memory.id for h in hits}
+                for r in consolidate.related(self.store, hits[0].memory.id):
+                    nid = r["memory"]["id"]
+                    if r["rel"] == "related" and r["similarity"] >= RELATED_MIN and nid not in have and nid not in exclude:
+                        if (m := self.store.get_many([nid]).get(nid)):
+                            hits.append(Hit(m, hits[-1].score * 0.98, [f"related {r['similarity']:.2f}"]))
+                            break
+            except Exception:  # noqa: BLE001  (bookkeeping must never break a reply)
+                pass
         if hits and len(hits) < k:   # dream link (memory/dreamlinks.py): at most one, only if there's room
             have = {h.memory.id for h in hits}
             for src, nid, strength in dreamlinks.neighbours(self.db, [h.memory.id for h in hits[:2]], now):
@@ -293,7 +347,14 @@ class Retriever:
                 f = [x for x in f if any(re.search(rx, q) and x.startswith(FACT_WORDS.get(p, p)) for p, rx in ASKS.items())]
             if f:
                 facts[e["name"]] = f
-        return Result(hits[:k], names, when, facts, (time.perf_counter() - t0) * 1000)
+        insight = None
+        if hits and _insights_on():   # Phase 6: one approved dream insight whose evidence is already in view (never changes the hits)
+            try:
+                from memory import insights
+                insight = insights.surface(self.db, [h.memory.id for h in hits[:k]], now)
+            except Exception:  # noqa: BLE001  (bookkeeping must never break a reply)
+                insight = None
+        return Result(hits[:k], names, when, facts, (time.perf_counter() - t0) * 1000, insight)
 
 
 def happened(store: MemoryStore, m: Memory) -> float:
@@ -303,17 +364,25 @@ def happened(store: MemoryStore, m: Memory) -> float:
     return m.created
 
 
-def format_for_message(r: Result, store: MemoryStore) -> str:
-    """The notes that go with the user's message (not the stable system prompt; see core/server.py build_messages)."""
+def format_for_message(r: Result, store: MemoryStore, seen: str = "", max_hits: int | None = None) -> str:
+    """The notes that go with the user's message (not the stable system prompt; see core/server.py build_messages).
+
+    Notes diet (Evolution 1a', 2026-11-11; measured: 11 tokens of the person's words came with 309 tokens of notes on
+    93 % of messages, a third of them repeats). `seen`: the recent messages as the model saw them — a memory or fact
+    already written there is still in view and isn't written again. `max_hits`: at most this many memories (the best
+    first). What was found is unchanged (r.hits, for grounding and the records); only what is written out shrinks."""
     parts = []
     for name, lines in r.facts.items():
-        parts.append(f"{name}: " + "; ".join(lines))
-    for h in r.hits:
+        lines = [x for x in lines if not seen or x not in seen]
+        if lines:
+            parts.append(f"{name}: " + "; ".join(lines))
+    hits = [h for h in r.hits if not seen or h.memory.content not in seen]
+    for h in (hits if max_hits is None else hits[:max_hits]):
         date = time.strftime("%b %-d", time.localtime(happened(store, h.memory)))
         dream = any(w.startswith("dream link") for w in h.why)
         tag = (", it came to mind through a link I made while reflecting" if dream else
                "" if h.memory.status == "confirmed" else ", my own note" if h.memory.kind == "summary"
-               else ", learned from something I was given to read" if h.memory.kind == "knowledge" else ", inferred")
+               else ", learned from reading" if h.memory.kind == "knowledge" else ", inferred")
         parts.append(f"{h.memory.content} ({date}{tag})")
-    return ("[From my notes, in case it helps. This is all I have on it: if a detail isn't here, I don't know it and "
-            "say so, I don't fill it in. " + " | ".join(parts) + "]") if parts else ""
+    return ("[From my notes. This is all I have on it: if a detail isn't here, I don't know it and "
+            "say so; I don't fill it in. " + " | ".join(parts) + "]") if parts else ""

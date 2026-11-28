@@ -41,14 +41,14 @@ class Phone:
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     monkeypatch.setattr(L, "tailnet", lambda: {"name": "mac.example.ts.net", "ip": "100.1.2.3"})
-    monkeypatch.setattr(L, "lan_addresses", lambda: ["192.168.1.50"])
+    monkeypatch.setattr(L, "lan_addresses", lambda: ["192.168.0.10"])
     clock = Clock()
     link = L.Link(data=tmp_path / "el", now=clock)
     return link, clock, TestClient(public_app(link)), TestClient(admin_app(link))
 
 
 def make_qr(link):
-    return json.loads(link.new_qr(lan=["192.168.1.50"], ts={"name": "mac.example.ts.net", "ip": "100.1.2.3"})["payload"])
+    return json.loads(link.new_qr(lan=["192.168.0.10"], ts={"name": "mac.example.ts.net", "ip": "100.1.2.3"})["payload"])
 
 
 def link_phone(link, pub, phone, user="owner"):
@@ -70,7 +70,7 @@ def sign_in(pub, phone, device_id):
 def test_qr_holds_no_permanent_secret_and_pins_certificate(env):
     link, _, _, _ = env
     q = make_qr(link)
-    assert q["t"] == "echolink" and q["p"] == 8771 and q["h"] == ["192.168.1.50"] and q["ts"] == "mac.example.ts.net"
+    assert q["t"] == "echolink" and q["p"] == 8771 and q["h"] == ["192.168.0.10"] and q["ts"] == "mac.example.ts.net"
     assert L.b64d(q["fp"]) == link.fp and len(link.fp) == 32
     stored = (link.data / "qr.json").read_text()
     assert q["k"] not in stored                       # only the hash is kept
@@ -131,11 +131,25 @@ def test_discovery_code_matches_on_both_sides_and_detects_impostor(env):
     link, _, pub, _ = env
     phone = Phone()
     r = pub.post("/v1/pair/start", json=phone.start("discover")).json()
-    mac_code = link.pending_list()[0]["code"]
+    mac_code = link.pending[r["pair_id"]].code
+    assert link.pending_list()[0]["code"] == ""                 # the Mac does not show a found phone's number: the person types the phone's number in
     phone_code = L.pair_code(link.fp, L.b64d(phone.nonce), L.b64d(r["mac_nonce"]))   # phone uses the cert it saw
     assert phone_code == mac_code
     impostor_fp = bytes(32)                                   # a man in the middle shows a different certificate
     assert L.pair_code(impostor_fp, L.b64d(phone.nonce), L.b64d(r["mac_nonce"])) != mac_code
+
+
+def test_a_found_phone_is_only_approved_with_the_number_it_shows(env):
+    """11-17 review: the pairing check is enforced: the number is typed on the Mac, not just compared by eye."""
+    link, _, pub, _ = env
+    phone = Phone()
+    r = pub.post("/v1/pair/start", json=phone.start("discover")).json()
+    phone_code = L.pair_code(link.fp, L.b64d(phone.nonce), L.b64d(r["mac_nonce"]))
+    for bad in (None, "", "000000" if phone_code != "000000" else "111111"):
+        with pytest.raises(L.LinkError) as e:
+            link.decide(r["pair_id"], "owner", bad)
+        assert e.value.status == 400
+    assert link.decide(r["pair_id"], "owner", phone_code)["status"] == "approved"
 
 
 def test_deny_and_expiry(env):
@@ -280,7 +294,7 @@ class FakeCore:
         self.q = asyncio.Queue()
 
     def __call__(self, url, **kw):
-        self.url = url
+        self.url, self.kw = url, kw
         return self
 
     async def __aenter__(self):
@@ -327,6 +341,7 @@ def test_conversation_needs_a_signed_in_phone_and_uses_the_macs_choice_of_person
         ws.send_text(json.dumps({"text": "Hello Echo", "speaker": "owner"}))
         assert json.loads(ws.receive_text())["text"] == "echo:Hello Echo"
     assert core.url.endswith("?client=phone&user=loved_one")
+    assert "X-Echolink-Key" in core.kw["additional_headers"]                            # the gateway always presents the core's key (empty here: no key file in the test)
     assert core.sent == [{"text": "Hello Echo"}]                                      # phone's "speaker" dropped
 
 
@@ -337,7 +352,7 @@ def test_core_phone_client_keeps_window_and_fixes_person(tmp_path, monkeypatch):
     c = TestClient(create_app(PersonaConfig(), EchoBackend(), store))
     with c.websocket_connect("/ws") as window:
         assert window.receive_json()["type"] == "history"
-        with c.websocket_connect("/ws?client=phone&user=loved_one") as phone:
+        with c.websocket_connect("/ws?client=phone&user=loved_one", headers={"x-echolink-key": c.app.state.phone_key}) as phone:
             h = phone.receive_json()
             assert h["type"] == "history" and h["turns"] == []                       # no shared history on a phone
             phone.send_json({"text": "Hi, it's me.", "speaker": "owner"})
@@ -353,5 +368,55 @@ def test_core_phone_client_keeps_window_and_fixes_person(tmp_path, monkeypatch):
     rows = store.db.execute("SELECT speaker FROM turns WHERE role='user' ORDER BY id").fetchall()
     assert [r[0] for r in rows][:2] == ["owner", "loved_one"]                           # the linked person, not the phone's claim
     with pytest.raises(WebSocketDisconnect):
-        with c.websocket_connect("/ws?client=phone&user=mallory") as bad:
+        with c.websocket_connect("/ws?client=phone&user=mallory", headers={"x-echolink-key": c.app.state.phone_key}) as bad:
             bad.receive_json()
+
+
+def test_tablet_plugin_list_hides_planned_cards():
+    from echolink.app import for_tablet
+    v = {"running": [{"id": "a"}], "available": [{"id": "a", "status": "ready"}, {"id": "b", "status": "planned"}, {"id": "c"}], "error": ""}
+    out = for_tablet(v)
+    assert [p["id"] for p in out["available"]] == ["a", "c"] and out["running"] == v["running"] and len(v["available"]) == 3
+    assert for_tablet({"detail": "x"}) == {"detail": "x"}
+
+
+def test_a_picture_chosen_in_a_plugin_page_keeps_its_kind_through_the_relay():
+    """Bug found 2026-11-12 on the tablet: Echo Link turned camera "file" into "back", so Echo used his full prompt and the model failed
+    ("I couldn't look at that picture"). The relay must pass "file" on; anything else unknown still becomes "back"."""
+    import json
+    from echolink.app import from_phone
+    pic = "/9j/" + "A" * 200
+    sent = json.loads(from_phone(json.dumps({"text": "[Vision: look] Please describe it.", "images": [pic], "camera": "file"})))
+    assert sent["camera"] == "file" and sent["images"] == [pic]
+    assert json.loads(from_phone(json.dumps({"text": "hi", "images": [pic], "camera": "front"})))["camera"] == "front"
+    assert json.loads(from_phone(json.dumps({"text": "hi", "images": [pic], "camera": "weird"})))["camera"] == "back"
+    assert json.loads(from_phone(json.dumps({"text": "hi", "images": [pic]})))["camera"] == "back"
+
+
+def test_phone_may_send_only_the_document_controls():
+    did = "20261115-153000-ab12c"
+    ok = json.loads(from_phone(json.dumps({"type": "doc_account", "id": did, "ok": True, "extra": "x", "text": "hi"})))
+    assert ok == {"type": "doc_account", "id": did, "ok": True}                       # nothing else rides along
+    assert json.loads(from_phone(json.dumps({"type": "doc_decision", "id": did, "approve": True, "edit": True}))) == \
+        {"type": "doc_decision", "id": did, "approve": True, "edit": True}
+    assert json.loads(from_phone(json.dumps({"type": "doc_decision", "id": did, "approve": "yes"})))["approve"] is False   # only a real true counts
+    assert json.loads(from_phone(json.dumps({"type": "doc_redo", "id": did, "changes": "x" * 900})))["changes"] == "x" * 500
+    for bad in ({"type": "doc_account", "id": "../../etc", "ok": True}, {"type": "doc_account", "ok": True},
+                {"type": "doc_delete_everything", "id": did}, {"type": "daydream_vote", "id": did}):
+        assert from_phone(json.dumps(bad)) is None
+
+
+def test_core_refuses_a_phone_claim_without_the_gateway_key(tmp_path, monkeypatch):
+    """11-17 review: "?client=phone&user=owner" alone must prove nothing."""
+    monkeypatch.setenv("ECHO_EDIM", "off")
+    c = TestClient(create_app(PersonaConfig(), EchoBackend(), MemoryStore(tmp_path / "m.sqlite")))
+    for h in ({}, {"x-echolink-key": "wrong"}, {"x-echolink-key": ""}):
+        with pytest.raises(WebSocketDisconnect):
+            with c.websocket_connect("/ws?client=phone&user=owner", headers=h) as ws:
+                ws.receive_json()
+    key_file = tmp_path / "echolink" / "core.key"
+    assert key_file.exists() and oct(key_file.stat().st_mode)[-3:] == "600" and len(key_file.read_text().strip()) >= 32
+    with c.websocket_connect("/ws?client=phone&user=owner", headers={"x-echolink-key": c.app.state.phone_key}) as ws:
+        assert ws.receive_json()["type"]
+    with c.websocket_connect("/ws") as window:                                          # the Mac's own window never needed a key
+        assert window.receive_json()["type"]

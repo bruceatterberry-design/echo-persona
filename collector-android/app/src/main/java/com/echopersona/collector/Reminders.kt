@@ -63,7 +63,7 @@ object Reminders {
         nm.notify(1, NotificationCompat.Builder(ctx, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle("Time for a Echo session")
-            .setContentText("About 15 minutes. Open Echo Persona Collector when you're ready.")
+            .setContentText("About 15 minutes. Open Echo Collector when you're ready.")
             .setContentIntent(open).setAutoCancel(true).build())
     }
 

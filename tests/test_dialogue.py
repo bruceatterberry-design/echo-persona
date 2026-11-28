@@ -285,4 +285,98 @@ def test_curiosity_held_when_echo_asked_two_of_last_three():
         d.observe_user(t, "owner")
         d.observe_reply(r)
     up = d.observe_user("The food was good too.", "owner")
-    assert d.may_ask_own(up) == (False, "echo_asked_2_of_3")
+    assert d.may_ask_own(up) == (False, "echo_asked_recently")
+
+
+def test_curiosity_held_when_echo_asked_two_replies_ago():   # master prompt 2026-11-10: "in your last two replies"
+    d = Dialogue()
+    for t, r in (("The garden looks good this year.", "That's lovely."), ("The tomatoes are tall now.", "Did you stake them?"),
+                 ("We had rain last night.", "That will help them.")):
+        d.observe_user(t, "owner")
+        d.observe_reply(r)
+    up = d.observe_user("Okay.", "owner")
+    assert d.may_ask_own(up) == (False, "echo_asked_recently")
+
+
+def test_ambiguous_but_unresolved_reference_asks_only_on_a_request():
+    """2026-11-24 (the owner, measured): "Can you open it for me?" out of the blue used to come back the same as a
+    message with no "it" at all, so the model just guessed (opened a website, unasked). Now it asks -- but only
+    when the referent is something Echo would need to act on; idiomatic "it"/"that" with nothing to do about it
+    ("that's fine", "that worked out great") must not suddenly demand clarification."""
+    assert Dialogue().observe_user("Can you open it for me?", "owner").plan == {
+        "action": "ASK_CLARIFICATION", "why": "nothing_to_resolve",
+        "note": "[Conversation note: they said \"it\"/\"that\"/\"this\", but nothing was named recently that it "
+                "could mean. I ask what they mean, briefly, instead of guessing.]"}
+    for text in ("It's fine.", "Well, that worked out great.", "That sounds good."):
+        up = Dialogue().observe_user(text, "owner")
+        assert up.plan["action"] != "ASK_CLARIFICATION", (text, up.plan)
+
+
+def test_unresolved_reference_does_not_inflate_the_ambiguous_count():
+    up = Dialogue().observe_user("Can you open it for me?", "owner")
+    assert up.record()["ambiguous"] == 0   # it's a sentinel (nothing to choose between), not a real candidate count
+
+
+def test_plain_thanks_gets_a_short_reply_note_not_silence():
+    """2026-11-24 (the owner, measured, reproduced live): a plain "Thanks, that's helpful" used to get no guidance at
+    all, and the model sometimes took that as agreeing to an earlier open-ended offer, launching into a full
+    unprompted re-explanation. Now it gets an explicit nudge to keep it short and not reopen anything unasked."""
+    up = Dialogue().observe_user("Thanks, that's helpful.", "owner")
+    assert up.plan["action"] == "ACKNOWLEDGE" and up.plan["why"] == "short_reply"
+    assert "short" in up.plan["note"] and "unprompted" in up.plan["note"]
+
+
+def test_thanks_after_two_unrelated_detours_does_not_reopen_the_old_thread():
+    """2026-11-24 (the owner, measured, reproduced live, full scenario): retirement -> car engine -> math -> "Thanks,
+    that's helpful." The referential "that" in a plain thank-you used to resolve back to whatever was just
+    discussed and, with the reference-target scoring bonus, was often enough on its own to trigger a full
+    RESUME_THREAD -- reopening and re-explaining an earlier topic nobody asked to continue."""
+    d = Dialogue()
+    d.observe_user("I've been thinking about whether I should retire next year.", "owner")
+    d.observe_reply("Retirement is a big decision. Would you like to talk more about what's on your mind?")
+    d.observe_user("Explain in detail how a car engine works.", "owner")
+    d.observe_reply("A car engine works by... Want me to go into more detail on any specific part?")
+    d.observe_user("What's 12 times 13?", "owner")
+    d.observe_reply("12 times 13 is 156. Let me know if you'd like to see how that works step by step!")
+    up = d.observe_user("Thanks, that's helpful.", "owner")
+    assert up.plan["action"] == "ACKNOWLEDGE" and up.plan["why"] == "short_reply"
+
+
+def test_unrelated_question_does_not_stay_glued_to_an_open_thread():
+    """2026-11-24 (the owner, measured, reproduced live): an unrelated factual question used to stay attached to
+    whatever thread Echo had last asked an open question in, on the theory it might be answering it -- so "explain
+    how a car engine works" stayed in the "retirement" thread after Echo asked "what's on your mind?", and later,
+    the old open question surfaced ("Still open: ...") in the middle of an unrelated reply. Now a new thread forms
+    unless the new message actually relates to what Echo asked, not just to the thread in general."""
+    d = Dialogue()
+    d.observe_user("I've been thinking about whether I should retire next year.", "owner")
+    d.observe_reply("That's a big decision. Would you like to talk more about what's on your mind?")
+    up = d.observe_user("Explain in detail how a car engine works.", "owner")
+    threads = {t["id"]: t for t in d.d["threads"]}
+    assert threads[up.thread]["state"] == "active" and "engin" in threads[up.thread]["label"]   # stemmed
+    retirement = next(t for tid, t in threads.items() if tid != up.thread)
+    assert retirement["state"] == "suspended"
+    assert d._open_questions(retirement["id"], "echo")   # still open -- not silently marked answered by the detour
+
+    # a reply that DOES relate to Echo's open question still stays in that thread, exactly as before
+    d2 = Dialogue()
+    d2.observe_user("I've been thinking about whether I should retire next year.", "owner")
+    d2.observe_reply("That's a big decision. What's making you consider it now?")
+    up2 = d2.observe_user("Mostly the commute, it's getting old.", "owner")
+    assert len(d2.d["threads"]) == 1 and up2.thread == d2.d["threads"][0]["id"]   # no new thread: relates to what Echo asked
+
+
+def test_no_question_of_echos_own_right_after_a_thanks_but_a_plain_pause_still_allows_one():
+    d = Dialogue()
+    for t in ("The garden looks good this year.", "The tomatoes are tall now.", "We had rain last night."):
+        d.observe_user(t, "owner")
+        d.observe_reply("That's lovely.")
+    for thanks in ("Thanks, that helped.", "Thank you!", "thx", "Much appreciated."):
+        d2 = Dialogue()
+        for t in ("The garden looks good this year.", "The tomatoes are tall now.", "We had rain last night."):
+            d2.observe_user(t, "owner")
+            d2.observe_reply("That's lovely.")
+        up = d2.observe_user(thanks, "owner")
+        assert d2.may_ask_own(up) == (False, "thanks"), thanks
+    up = d.observe_user("Okay.", "owner")
+    assert d.may_ask_own(up) == (True, "pause")             # not a thanks: the existing lull rule is unchanged

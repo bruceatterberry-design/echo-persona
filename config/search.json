@@ -1,0 +1,5 @@
+{
+  "providers": ["google", "duckduckgo", "bing"],
+  "google_key": "",
+  "google_cx": ""
+}

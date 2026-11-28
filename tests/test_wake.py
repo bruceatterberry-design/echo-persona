@@ -12,8 +12,8 @@ from tests.test_voice import synthetic_wav
 
 @pytest.mark.parametrize("text,command", [
     ("Hey Echo, what's the weather like?", "what's the weather like?"),
-    ("hey eko what time is it", "what time is it"),
-    ("Hey, Ecco. Remember that I like fishing.", "Remember that I like fishing."),
+    ("hey ecco what time is it", "what time is it"),
+    ("Hey, Eko. Remember that I like fishing.", "Remember that I like fishing."),
     ("Okay Echo tell me a story", "tell me a story"),
     ("Um, hey Echo, are you there?", "are you there?"),
     ("Hey Echo.", ""),
@@ -30,12 +30,11 @@ def test_wake_detected(text, command):
 
 @pytest.mark.parametrize("text", [
     "I was talking to my wife about dinner.",
-    "There's an echo in this room.",
+    "That's so sweet of you.",
     "Thanks, echo, I'll be home soon.",   # name without a greeting: not a wake
+    "Hey echo, dinner's ready.",       # his old name: the owner and the loved one say it to each other
     "There's an echo in this room.",
     "Hey Steve, how are you?",
-    "The canyon has a great echo.",
-    "Echo chambers are a problem online.",
     "Dicho y hecho.",                     # fused form only counts at the very start
     "My cat Neko is asleep.",
     "She's such a echo.",

@@ -1,13 +1,13 @@
 """Initiative (CA 2.0 Phase 9): what is worth asking the owner about next, with the reason — plain rules, no model call.
 
 Directive §8: an appraisal from measurable signals (knowledge gaps, goal relevance, unfinished investigations, user
-interests), used to choose what deserves attention, and Echo asks the owner whether they'd like to explore it. Scores are
+interests), used to choose what deserves attention, and Echo asks the owner whether he'd like to explore it. Scores are
 bookkeeping, not feelings.
 
 Measured 11-03: 108 of Echo's 121 photo memories have no caption from the owner, so Echo can't say who or what is in them
 (Phase 6: "which of my cats is on the cat tree?" → he guessed). Until now his questions came only from the fixed
 life-question bank. Now the same question slot (memory/curiosity.py: the owner's voice only, at most every 30 minutes,
-or when they say "ask me something") alternates: a photo question, then a bank question. the owner-approved learning
+or when he says "ask me something") alternates: a photo question, then a bank question. the owner-approved learning
 objectives still come first. His answer becomes memory *suggestions* to review, exactly like the bank questions.
 
 Signals for a photo (all from the photo memory's own text):
@@ -28,6 +28,7 @@ PET = re.compile(r"\b(?:cat|cats|kitten|kitty|tabby|dog|dogs|puppy)\b", re.I)
 TAKEN = re.compile(r"Taken on (\d{1,2} \w+ \d{4})")
 SHOWS = re.compile(r"What the photo shows:\s*(?:This (?:photo|image|picture) (?:shows|captures|features|depicts)\s*)?([^.]+)",
                    re.I)
+RECOGNISED = re.compile(r"Recognised in it \(by face, confirmed by the owner\): ([^.]+)\.")
 COLLECTION = re.compile(r'A photo in my "([^"]+)" collection')
 
 
@@ -71,8 +72,13 @@ def _month_year(date: str) -> str:
 
 def photo_question(mid: int, text: str) -> dict | None:
     """The question for one uncaptioned photo memory, with its score and reasons (None if it has a caption)."""
-    if re.search(r"\bthe owner says:", text, re.I) or not (lab := _label(text)):
+    if "the owner says:" in text or not (lab := _label(text)):
         return None
+    if (rec := RECOGNISED.search(text)):        # Echo's face recognition (confirmed by the owner) already says who is in it: only the story is missing
+        who = rec[1]
+        date = (m[1] if (m := TAKEN.search(text)) else None)
+        return {"id": f"photo:{mid}", "memory_id": mid, "period": None, "score": 2, "why": ["recognised", "dated"] if date else ["recognised"],
+                "text": f"I have a photo {('from ' + _month_year(date) + ' ') if date else ''}of {who}. What was happening that day?"}
     why, score = [], 0
     desc = (m[1] if (m := SHOWS.search(text)) else "")
     people, pet = bool(PEOPLE.search(desc)), bool(PET.search(desc))
@@ -122,5 +128,5 @@ def report(store, curiosity, learning) -> dict:
             "photos_without_caption": len(photos),
             "top_photo_questions": [{k: q[k] for k in ("id", "score", "why", "text")} for q in photos[:10]],
             "bank_questions_left": len([q for q in curiosity.questions if q["id"] not in asked | curiosity.answered]),
-            "asked_so_far": len(asked), "rules": "the owner's voice only; at most every 30 min or when they say \"ask me "
+            "asked_so_far": len(asked), "rules": "the owner's voice only; at most every 30 min or when he says \"ask me "
             "something\"; approved objectives first, then a photo and a bank question in turn"}

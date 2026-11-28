@@ -1,7 +1,7 @@
 """What Echo calls someone when he greets them, from the name as it's saved in the owner's contacts.
 
-  the owner's loved one → the loved one            Neighbor Jo Miller → Jo       Terry (cell) → Terry
-  Dr. Alex Grant → Dr. Grant         Aunt May → Aunt May               Mom → Mom
+  the owner's loved one → the loved one            Neighbor Katie Beck → Katie       Donna (cell) → Donna
+  Dr. Sam Patel → Dr. Patel         Aunt Kay → Aunt Kay               Mom → Mom
   VZ Roadside Assistance, Apple Inc., job world → ""  (a business: "Hello, this is Echo …", no name)
 The tablet has the same rules (Phonebook.greetName in Calls.kt).
 """
@@ -23,7 +23,7 @@ BUSINESS = re.compile(r"\b(?:inc|llc|ltd|co|corp|company|assistance|roadside|ser
 
 
 def greeting_name(saved: str) -> str:
-    n = re.sub(r"\(.*?\)|\[.*?\]", " ", saved or "")                  # "Terry (cell)" → "Terry"
+    n = re.sub(r"\(.*?\)|\[.*?\]", " ", saved or "")                  # "Donna (cell)" → "Donna"
     n = re.sub(r"[^\w.'\- ]", " ", n)
     words = [w for w in n.split() if w]
     if not words:
@@ -37,12 +37,12 @@ def greeting_name(saved: str) -> str:
     if all(w.islower() for w in words):                                  # "job world": not how people are saved
         return ""
     w0 = words[0].lower().rstrip(".")
-    if w0 in TITLES:                                                     # "Dr. Alex Grant" → "Dr. Grant"
+    if w0 in TITLES:                                                     # "Dr. Sam Patel" → "Dr. Patel"
         title = words[0] if words[0].endswith(".") or w0 not in ABBR else words[0] + "."
         return f"{title} {words[-1]}" if len(words) >= 2 else title
     if w0 in FAMILY:
         return " ".join(words[:2]) if len(words) >= 2 else words[0]
-    while len(words) > 1 and words[0].lower() in DESCRIBERS:              # "Neighbor Jo Miller" → "Jo"
+    while len(words) > 1 and words[0].lower() in DESCRIBERS:              # "Neighbor Katie Beck" → "Katie"
         words = words[1:]
     return words[0]
 

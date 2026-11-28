@@ -22,6 +22,8 @@ import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,6 +35,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -101,17 +104,56 @@ class MainActivity : FragmentActivity() {
     private val perm = registerForActivityResult(ActivityResultContracts.RequestPermission()) { permAnswer?.invoke(it) }
     private var permAnswer: ((Boolean) -> Unit)? = null
     private fun askPermission(p: String, answer: (Boolean) -> Unit) { permAnswer = answer; perm.launch(p) }
+
+    // NewTricks Vision: the person chooses a picture with the system picker; it is turned the right way up and sized for Echo here, on the device
+    private var pickCb: ((android.net.Uri?) -> Unit)? = null
+    private val imagePicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri -> val cb = pickCb; pickCb = null; cb?.invoke(uri) }
+    fun pickPicture(done: (org.json.JSONObject?) -> Unit) {
+        pickCb = { uri ->
+            if (uri == null) done(null)
+            else lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                val r = try { decodePicture(uri) } catch (_: Exception) { null }
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { done(r) }
+            }
+        }
+        imagePicker.launch("image/*")
+    }
+    private fun decodePicture(uri: android.net.Uri): org.json.JSONObject? {
+        val name = contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "picture"
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0) return null
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 2600) sample *= 2
+        val raw = contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }) } ?: return null
+        val orient = contentResolver.openInputStream(uri)?.use { try { android.media.ExifInterface(it).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1) } catch (_: Exception) { 1 } } ?: 1
+        val deg = when (orient) { 6 -> 90f; 3 -> 180f; 8 -> 270f; else -> 0f }
+        val bmp = if (deg != 0f) android.graphics.Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, android.graphics.Matrix().apply { postRotate(deg) }, true) else raw
+        fun jpeg(side: Int, q: Int): String {
+            val k = minOf(1f, side.toFloat() / maxOf(bmp.width, bmp.height))
+            val b = if (k < 1f) android.graphics.Bitmap.createScaledBitmap(bmp, (bmp.width * k).toInt().coerceAtLeast(1), (bmp.height * k).toInt().coerceAtLeast(1), true) else bmp
+            val o = java.io.ByteArrayOutputStream(); b.compress(android.graphics.Bitmap.CompressFormat.JPEG, q, o)
+            return android.util.Base64.encodeToString(o.toByteArray(), android.util.Base64.NO_WRAP)
+        }
+        var big = jpeg(1280, 82)
+        if (big.length > 1_600_000) big = jpeg(1024, 70)
+        return org.json.JSONObject().put("name", name.take(80)).put("b64", big).put("preview", "data:image/jpeg;base64," + jpeg(640, 70))
+    }
     private val scans by lazy { ScanStore(this) }
     private val uploader by lazy { Uploader(scans) { link } }
     private var newScan by mutableStateOf<Triple<java.io.InputStream, java.io.InputStream?, Int>?>(null)
+    private var iepScan by mutableStateOf<Triple<java.io.InputStream, java.io.InputStream?, Int>?>(null)   // the I.E.P. button on Show Echo
+    private var scanForIep = false
     private val scanLauncher = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
         val r = GmsDocumentScanningResult.fromActivityResultIntent(res.data) ?: return@registerForActivityResult
         val pdf = r.pdf ?: return@registerForActivityResult
-        newScan = Triple(contentResolver.openInputStream(pdf.uri)!!,
+        val t = Triple(contentResolver.openInputStream(pdf.uri)!!,
             r.pages?.firstOrNull()?.imageUri?.let { contentResolver.openInputStream(it) }, pdf.pageCount)
+        if (scanForIep) iepScan = t else newScan = t
     }
 
-    private fun startScan() {
+    private fun startScan(forIep: Boolean = false) {
+        scanForIep = forIep
         val opts = GmsDocumentScannerOptions.Builder().setGalleryImportAllowed(true).setPageLimit(50)
             .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG, GmsDocumentScannerOptions.RESULT_FORMAT_PDF)
             .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL).build()
@@ -120,7 +162,10 @@ class MainActivity : FragmentActivity() {
             .addOnFailureListener { android.widget.Toast.makeText(this, "The scanner didn't open: ${it.message}", android.widget.Toast.LENGTH_LONG).show() }
     }
 
+    private var docTalk by mutableStateOf<Talk?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        Plugins.init(applicationContext); RollVoice.init(applicationContext); PhraseVoice.init(applicationContext)
         super.onCreate(savedInstanceState)
         linked = Saved.load(this)
         setContent {
@@ -132,6 +177,7 @@ class MainActivity : FragmentActivity() {
                         linked == null -> LinkScreen()
                         else -> Main(linked!!)
                     }
+                    if (unlocked && linked?.user == "loved_one") docTalk?.let { DocFlow(it) }      // the loved one's documents: preview, approve, saved (DocFlow.kt)
                 }
             }
         }
@@ -139,6 +185,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onStart() {
         super.onStart()
+        preloadFaces()
         if (unlocked && stoppedAt > 0 && System.currentTimeMillis() - stoppedAt > 5 * 60_000) unlocked = false
         if (!unlocked) unlock()
         startLink()
@@ -296,10 +343,16 @@ class MainActivity : FragmentActivity() {
         var page by remember { mutableStateOf("Echo") }
         var menu by remember { mutableStateOf(false) }
         val conn by (link?.state ?: remember { kotlinx.coroutines.flow.MutableStateFlow(Conn.CONNECTING) }).collectAsState()
+        val features by (link?.features ?: remember { kotlinx.coroutines.flow.MutableStateFlow<List<String>?>(null) }).collectAsState()
+        // Show Echo and the Scanner follow the feature list the Mac gives this device (the owner's tablet by default; the loved one's when the owner gives it to her)
+        val canShow = features?.contains("show_echo") ?: (l.user == "owner")
+        val canScan = features?.contains("scanner") ?: (l.user == "owner")
         if (conn == Conn.REMOVED) { Removed(); return }
         val view = LocalView.current
         val talk = remember { Talk { link } }
+        LaunchedEffect(talk) { docTalk = talk }
         LaunchedEffect(link) { talk.attach(link) }
+        LaunchedEffect(Unit) { talk.speaker.prime() }
         var face by remember { mutableStateOf(loadFace("neutral")) }
         val speaking by talk.speaker.speaking.collectAsState()
         LaunchedEffect(talk.expr, conn) {           // his face follows the feeling of the reply (kept for when away)
@@ -311,7 +364,7 @@ class MainActivity : FragmentActivity() {
             loadFace(talk.expr)?.let { face = it }
         }
         LaunchedEffect(speaking) { if (!speaking && talk.expr != "neutral") { delay(2500); talk.expr = "neutral" } }
-        LaunchedEffect(conn) { if (conn == Conn.CONNECTED && l.user == "owner") uploader.kick() }
+        LaunchedEffect(conn, canScan) { if (conn == Conn.CONNECTED && canScan) uploader.kick() }
         fun listen() {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                 askPermission(Manifest.permission.RECORD_AUDIO) { ok -> if (ok) listen() else talk.note =
@@ -320,6 +373,15 @@ class MainActivity : FragmentActivity() {
             }
             view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
             talk.listen { }
+        }
+        // Hands-free follow-ups (the Mac's conversation mode): once Echo has finished thinking and speaking, listen again without a tap.
+        LaunchedEffect(talk.conversing, talk.listening, speaking, talk.waiting, talk.typing, talk.errands.size, conn, page, talk.endAfterReply) {
+            fun ready() = talk.conversing && !talk.listening && !speaking && !talk.waiting && !talk.typing && !talk.onCall && talk.errands.isEmpty() && conn == Conn.CONNECTED && page == "Echo" &&
+                lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+            if (!ready()) return@LaunchedEffect
+            if (talk.endAfterReply) { talk.endConversation("Conversation ended. Tap when you want me."); return@LaunchedEffect }
+            delay(900)                                               // let the room settle after his voice (the Mac waits 450 ms)
+            if (ready() && !talk.endAfterReply) talk.listen(follow = true) { }
         }
         fun tapRing() {
             when {
@@ -344,6 +406,18 @@ class MainActivity : FragmentActivity() {
         var echoCall by remember { mutableStateOf<Pair<Contact, String>?>(null) }
         var lookup by remember { mutableStateOf<Pair<String, String>?>(null) }
         var panelReq by panelState                  // kept by the activity: survives the app re-locking
+        var pictureReq by remember { mutableStateOf<Pair<PicturesRequest, () -> Unit>?>(null) }      // the Home plugin's pictures, full screen (CameraScreen.kt)
+        pictureReq?.let { (req, closed) -> PicturesViewer(link, req) { pictureReq = null; closed() } }
+        var liveReq by remember { mutableStateOf<(() -> Unit)?>(null) }                                  // the live camera, full screen (CameraScreen.kt), opened from the Home plugin
+        liveReq?.let { closed -> LiveViewer(link) { liveReq = null; closed() } }
+        // NewTricks: when a plugin becomes the active one, its card opens in the side window beside Echo (like the weather card)
+        var shownPlugin by remember { mutableStateOf("") }
+        val pluginRev by Plugins.rev
+        LaunchedEffect(pluginRev) {
+            val a = Plugins.activeCard()?.optString("id").orEmpty()
+            if (a.isBlank()) { shownPlugin = ""; if (panelReq?.kind == "plugin") panelReq = null }
+            else if (a != shownPlugin) { shownPlugin = a; if (panelReq == null || panelReq?.kind == "plugin") panelReq = PanelReq("plugin", a) }
+        }
         var hasCalendar by remember { mutableStateOf(ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED) }
         LaunchedEffect(Unit) {
             talk.onAsk = { said -> Panels.forAsk(said)?.let { panelReq = it } }
@@ -351,14 +425,35 @@ class MainActivity : FragmentActivity() {
                 when (m.optString("kind")) {
                     "photo" -> panelReq = PanelReq("photo", m.optString("id"))
                     "photo_close" -> if (panelReq?.kind == "photo") panelReq = null
+                    "text" -> panelReq = PanelReq("text", title = m.optString("title"), text = m.optString("text"), url = m.optString("url"), items = m.optJSONArray("items"))
+                    "images" -> panelReq = PanelReq("images", items = m.optJSONArray("items"), title = m.optString("title"))
+                    "sky" -> panelReq = PanelReq("sky", title = "Tonight's Sky")      // the planets and Moon over home, with NASA's events
+                    "weather" -> panelReq = PanelReq("weather", title = "Weather")      // NOAA conditions, week and radar
+                    "plugin" -> { val id = m.optString("id"); if (id.isNotBlank()) { panelReq = PanelReq("plugin", id, text = m.optString("screen")); shownPlugin = id } }   // "show me the birthday paradox": the plugin's pane opens on that screen
                     else -> if (panelReq == null || panelReq?.kind == "web")
                         panelReq = PanelReq("web", items = m.optJSONArray("items"), title = m.optString("title"))
                 }
             }
         }
         var hasContacts by remember { mutableStateOf(ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) }
-        LaunchedEffect(hasContacts) { if (hasContacts && l.user == "owner") withContext(Dispatchers.IO) { Phonebook.load(this@MainActivity) } }
+        LaunchedEffect(hasContacts) { if (hasContacts && l.user == "owner") { withContext(Dispatchers.IO) { Phonebook.load(this@MainActivity) }; Phonebook.watch(this@MainActivity) } }
         LaunchedEffect(conn) { if (conn == Conn.CONNECTED && l.user == "owner") withContext(Dispatchers.IO) { link?.let { lk -> MacLine.contacts(lk)?.let { Phonebook.setMac(it) } } } }
+        LaunchedEffect(conn) {       // NewTricks: keep the loaded plugins in the tablet's own memory
+            if (conn != Conn.CONNECTED) return@LaunchedEffect
+            var warmed = false
+            while (true) {
+                if (l.user == "owner") Plugins.refresh(link)
+                if (!warmed && Dice.active) { warmed = true; RollVoice.warm(link) }      // numbers for the dice, once
+                if (PhraseVoice.dueToday() && conn == Conn.CONNECTED) {      // once a day, quietly, only while Echo is idle
+                    delay(45_000)
+                    PhraseVoice.survey(link)?.let { (voice, common) ->
+                        PhraseVoice.sync(link, voice, PhraseVoice.FIXED + common) { !talk.speaker.speaking.value && !talk.listening && !talk.waiting }
+                        PhraseVoice.markDone()
+                    }
+                }
+                delay(30_000)
+            }
+        }
         LaunchedEffect(Unit) {
             // the owner: Echo says it first (out loud, words on screen); the approval box comes after he's finished
             fun afterSpeech(block: () -> Unit) = lifecycleScope.launch {
@@ -368,7 +463,27 @@ class MainActivity : FragmentActivity() {
             }
             fun announce(line: String, then: () -> Unit) { talk.echo = line; talk.note = ""; talk.speaker.say(line); afterSpeech(then) }
             talk.user = l.user
-            talk.intercept = if (l.user != "owner") null else { said ->
+            val clearWords = Regex("""\b(clear|dismiss|delete|erase|remove)\b.{0,15}\b(all\s+)?(my\s+|the\s+|of\s+my\s+)?notifications?\b""", RegexOption.IGNORE_CASE)
+            talk.intercept = { said ->
+              val rolled = Dice.handle(said)
+              if (rolled != null) {
+                // NewTricks dice plugin, on the device: show and say just the roll, at once
+                page = "Echo"
+                lifecycleScope.launch { delay(40); talk.echo = rolled; talk.note = "" }
+                lifecycleScope.launch {      // the roll is spoken from number clips kept on the tablet (RollVoice): no wait for the Mac
+                    val pcm = link?.let { lk -> RollVoice.compose(lk, rolled) }
+                    talk.speaker.stop()
+                    if (pcm != null) talk.speaker.preload(rolled, pcm, RollVoice.RATE)
+                    talk.speaker.say(rolled)
+                }
+                true
+              } else if (clearWords.containsMatchIn(said) && features?.contains("notifications") != false) {
+                lifecycleScope.launch {
+                    val ok = clearNotifications(link)
+                    announce(if (ok) "Okay, your notifications are cleared." else "I couldn't clear them just now. Try again in a moment.") { }
+                }
+                true
+              } else if (l.user != "owner") false else
                 Phonebook.parse(said, Phonebook.cache)?.let { a ->
                     page = "Echo"
                     val one = a.matches.singleOrNull()
@@ -376,7 +491,7 @@ class MainActivity : FragmentActivity() {
                     when {
                         a.kind == "echocall" && one != null -> announce("Okay, I'll call $first for you. Here's how I'll start; " +
                             "check it, then tap Approve.") { echoCall = one to a.body }
-                        a.kind == "echocall" -> announce("Which one should I call?") { textCard = Triple(null, a.matches, "call") }
+                        a.kind == "echocall" -> announce("Which one should I call?") { textCard = Triple(null, a.matches, "echocall:" + a.body) }   // 11-14: the choice must carry "introduce yourself", or it became a plain call and Echo stayed silent
                         // one person, and (for a text) the words: Echo's card, Approve sends it / places the call
                         one != null && (a.kind == "call" || a.body.isNotBlank()) -> {
                             val e = Errand(a.kind, one.name, a.body, "", "", "").resolve()
@@ -411,8 +526,9 @@ class MainActivity : FragmentActivity() {
             card?.let { c -> ContactCard(c, { card = null }, { withEcho("call_prep", c, "Help me get ready to call ${c.name}.") },
                 { withEcho("after_call", c, null) }, { withEcho("text_draft", c, null) }, { card = null; textCard = Triple(c, listOf(c), "") },
                 { card = null; togetherWith = c.name; page = "Talk together" }, link) }
-            textCard?.let { (c, choices, body) -> TextCard(c, choices, if (body == "call") "" else body, { textCard = null },
-                { x -> if (body == "call") { textCard = null; card = x } else textCard = Triple(x, listOf(x), body) },
+            textCard?.let { (c, choices, body) -> TextCard(c, choices, if (body == "call" || body.startsWith("echocall:")) "" else body, { textCard = null },
+                { x -> if (body.startsWith("echocall:")) { textCard = null; echoCall = x to body.removePrefix("echocall:") }
+                       else if (body == "call") { textCard = null; card = x } else textCard = Triple(x, listOf(x), body) },
                 { x, b -> withEcho("text_draft", x, if (b.isBlank()) null else "Write this for me: $b") }, link) }
         }
         fun findContact(name: String): List<Contact> = Phonebook.find(name)
@@ -466,30 +582,49 @@ class MainActivity : FragmentActivity() {
             }
         }
         SideEffect { EchoSaid.text = talk.echo }
+        // 11-14: while Echo is on a call the tablet stops listening (no hands-free follow-ups, no mic), so the call has his full focus
+        LaunchedEffect(echoCall != null) { talk.onCall = echoCall != null; if (echoCall != null) { talk.endConversation(); talk.rec.finish() } }
         echoCall?.let { (c, req) -> EchoCallScreen(link, c, req, business = c.id <= -900L) { echoCall = null }; return }
         lookup?.let { (what, req) -> LookupScreen(link, what, req, { c, r -> lookup = null; echoCall = c to r }) { lookup = null }; return }
         if (page == "Talk together" && l.user == "owner") {
             TogetherScreen(talk, conn, face, togetherWith) { togetherWith = ""; page = "Echo" }
             return
         }
-        if (page == "Show Echo" && l.user == "owner") {
-            ShowEchoScreen(talk, conn, face, { tapRing() }) { page = "Echo" }
+        iepScan?.let { sc ->
+            IepScanFlow(link, conn, scans, uploader, sc, { iepScan = null; startScan(true) }) { iepScan = null }
+            return
+        }
+        if (page == "Show Echo" && canShow) {
+            ShowEchoScreen(talk, conn, face, { tapRing() }, if (l.user == "loved_one" && features?.contains("portal_documents") == true) ({ startScan(true) }) else null) { page = "Echo" }
             return
         }
         Column(Modifier.fillMaxSize()) {
+            talk.alert?.let { a ->        // a plugin alert: tap to dismiss
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(RoundedCornerShape(14.dp)).border(1.dp, if (a.optString("level") == "high") Gold else Gold.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+                    .background(Color(0xFF1B1610)).clickable { talk.alert = null }.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    Text((if (a.optString("level") == "high") "● " else "") + a.optString("title"), color = Gold, fontSize = 17.sp)
+                    if (a.optString("text").isNotBlank()) Text(a.optString("text").take(220), color = Cream, fontSize = 15.sp)
+                }
+            }
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("☰", color = Gold, fontSize = 28.sp, modifier = Modifier.clip(CircleShape).clickable { menu = !menu }.padding(8.dp))
                 Text(if (page == "Echo") "" else page, color = Cream, fontSize = 20.sp, modifier = Modifier.weight(1f).padding(start = 8.dp))
+                // the owner, 2026-11-12: a plugin keeps running after its pane is dismissed; this brings the pane (its card) back into view
+                val loadedPlugin = remember(pluginRev) { Plugins.activeCard()?.optString("id").orEmpty() }
+                if (loadedPlugin.isNotBlank() && !(page == "Echo" && panelReq?.kind == "plugin"))
+                    Text("Respawn pane", color = Gold, fontSize = 15.sp, modifier = Modifier.padding(end = 10.dp).clip(RoundedCornerShape(14.dp)).border(1.dp, Gold, RoundedCornerShape(14.dp))
+                        .clickable { panelReq = PanelReq("plugin", loadedPlugin); shownPlugin = loadedPlugin; page = "Echo" }.padding(horizontal = 14.dp, vertical = 8.dp))
                 StatusChip(conn) { page = "System" }
             }
             Box(Modifier.weight(1f)) {
                 when (page) {
                     "Echo" -> Row(Modifier.fillMaxSize()) {
-                        Box(Modifier.weight(1f).fillMaxHeight()) { PresenceScreen(l, conn, talk, face, { tapRing() }, taskButtons) }
-                        panelReq?.let { r ->      // the side window, to the right of Echo
-                            SidePanel(link, r, hasCalendar, {
-                                askPermission(Manifest.permission.READ_CALENDAR) { ok -> hasCalendar = ok }
-                            }, {
+                        Box(Modifier.weight(1f).fillMaxHeight()) {
+                            PresenceScreen(l, conn, talk, face, { tapRing() }, taskButtons)
+                            DiceBoard(Modifier.align(Alignment.TopCenter).padding(top = 8.dp))
+                        }
+                        panelReq?.let { r ->      // the side window, to the right of Echo (weather, photos, ... and a loaded plugin's card)
+                            val dismissPanel: () -> Unit = {
                                 panelReq = null
                                 closeKeyboard++                     // and the keyboard closes, like "Hide keyboard"
                                 // the owner: once the window is dismissed, Echo's words go too (after he's done talking)
@@ -497,25 +632,46 @@ class MainActivity : FragmentActivity() {
                                     while (talk.speaker.speaking.value || talk.waiting) delay(200)
                                     if (panelReq == null && talk.errands.isEmpty()) { talk.you = ""; talk.echo = ""; talk.note = "" }
                                 }
-                            }, Modifier.fillMaxWidth(0.42f))
+                            }
+                            if (r.kind == "plugin") PluginCarousel(link, r.query, talk, dismissPanel, Modifier.fillMaxWidth(      // a plugin with big charts asks for a wider pane (card.width); Echo's ring then sits further left
+                                (Plugins.running.firstOrNull { it.optString("id") == r.query }?.optJSONObject("card")?.optDouble("width", 0.0)?.toFloat() ?: 0f).let { w -> if (w >= 0.55f) (w - 0.04f).coerceIn(0.5f, 0.72f) else 0.42f }),
+                                PluginHost(pick = { done -> pickPicture(done) }, open = { target -> if (target == "show_echo" && canShow) { open("Show Echo"); true } else if (target == "camera") { open("Camera"); true } else false },
+                                    viewPictures = { json, closed -> parsePicturesRequest(json)?.let { pictureReq = it to closed } },
+                                    viewLive = { closed -> liveReq = closed }), startScreen = r.text)
+                            else SidePanel(link, r, hasCalendar, {
+                                askPermission(Manifest.permission.READ_CALENDAR) { ok -> hasCalendar = ok }
+                            }, dismissPanel, Modifier.fillMaxWidth(0.42f))
                         }
                     }
                     "Calls" -> if (l.user == "owner") CallsScreen(link, conn, hasContacts, { askPermission(Manifest.permission.READ_CONTACTS) { hasContacts = it } }) { card = it } else Coming(page)
+                    "MSD Teacher Portal" -> PortalScreen(link, conn, features, talk.rec)
+                    "Memories" -> MemoriesScreen(link, conn)
+                    "Discoveries" -> DiscoveriesScreen(link, conn)
+                    "Notifications" -> NotificationsScreen(link, conn) { open(it) }
+                    "Camera" -> CameraScreen(link, conn)
+                    "NewTricks" -> NewTricksScreen(link, conn) { id -> panelReq = PanelReq("plugin", id); shownPlugin = id; page = "Echo" }
+                    "Echo's World" -> WorldScreen(link, conn)
                     "System" -> SystemScreen(l, conn)
-                    "Scanner" -> if (l.user == "owner") ScannerScreen(scans, uploader, link, conn, { startScan() }, newScan,
+                    "Scanner" -> if (canScan) ScannerScreen(scans, uploader, link, conn, { startScan() }, newScan,
                         { newScan = null }) { id, name -> talk.doc = id to name; page = "Echo" } else Coming(page)
                     else -> Coming(page)
                 }
-                if (menu) Menu(l) { open(it); menu = false }
+                if (menu) Menu(l, features) { open(it); menu = false }
                 calls()
             }
         }
     }
 
     @Composable
-    private fun Menu(l: Linked, pick: (String) -> Unit) {
-        val items = listOf("Echo", "Memories", "Echo's World", "Discoveries", "Notifications", "System") +
-            (if (l.user == "loved_one") emptyList() else listOf("Show Echo", "Scanner", "Calls", "Talk together"))
+    private fun Menu(l: Linked, features: List<String>?, pick: (String) -> Unit) {
+        // The Mac decides, per person and per device, what is shown (echolink/features.py). Until it has said, the old fixed menu.
+        val names = mapOf("echo" to "Echo", "memories" to "Memories", "world" to "Echo's World", "discoveries" to "Discoveries",
+            "notifications" to "Notifications", "camera" to "Camera", "system" to "System", "show_echo" to "Show Echo", "scanner" to "Scanner",
+            "calls" to "Calls", "together" to "Talk together", "portal" to "MSD Teacher Portal", "newtricks" to "NewTricks")
+        val all = features?.mapNotNull { names[it] } ?: (listOf("Echo", "Memories", "Echo's World", "Discoveries", "Notifications", "System") +
+            (if (l.user == "loved_one") listOf("MSD Teacher Portal") else listOf("NewTricks", "Show Echo", "Scanner", "Calls", "Talk together")))
+        // the loved one's menu is Echo, System, Show Echo, Scanner and the MSD Teacher Portal (the owner, 2026-11-12); NewTricks goes last, at the bottom of her menu.
+        val items = if (l.user == "loved_one") all.filter { it != "NewTricks" } + all.filter { it == "NewTricks" } else all
         Column(Modifier.fillMaxSize().background(Ink.copy(alpha = 0.96f)).padding(24.dp)) {
             items.forEach { Text(it, color = if (it == "Echo") Gold else Cream, fontSize = 22.sp,
                 modifier = Modifier.fillMaxWidth().clickable { pick(it) }.padding(vertical = 14.dp)) }
@@ -545,6 +701,7 @@ class MainActivity : FragmentActivity() {
             .padding(horizontal = 12.dp, vertical = 6.dp))
     }
 
+    @OptIn(ExperimentalFoundationApi::class)
     @Composable
     private fun PresenceScreen(l: Linked, conn: Conn, talk: Talk, face: ImageBitmap?, tapRing: () -> Unit,
                                extra: @Composable () -> Unit = {}) {
@@ -553,6 +710,7 @@ class MainActivity : FragmentActivity() {
         val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
         val focus = androidx.compose.ui.platform.LocalFocusManager.current
         LaunchedEffect(closeKeyboard) { if (closeKeyboard > 0) { typing = false; focus.clearFocus(); keyboard?.hide() } }
+        LaunchedEffect(typing) { talk.typing = typing }                  // no hands-free listening while he is typing
         var typed by remember { mutableStateOf("") }
         val speaking by talk.speaker.speaking.collectAsState()
         val micLevel by talk.rec.level.collectAsState()
@@ -560,7 +718,7 @@ class MainActivity : FragmentActivity() {
         val presence = talk.presence(conn, speaking)
         val hint = when (presence) {
             Presence.IDLE -> "Tap to talk"
-            Presence.LISTENING -> "Listening… tap when you're done"
+            Presence.LISTENING -> if (talk.conversing) "Listening… tap when you're done, or say “that's all”" else "Listening… tap when you're done"
             Presence.THINKING -> "Thinking…"
             Presence.SPEAKING -> "Tap to interrupt"
             Presence.INTERRUPTED -> "Go ahead"
@@ -570,9 +728,12 @@ class MainActivity : FragmentActivity() {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val ring = minOf(maxWidth * 0.9f, maxHeight * 0.55f, 520.dp)
             Column(Modifier.fillMaxSize().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                SearchHistoryBar(talk)
                 Text(if (l.user == "loved_one") "Hi the loved one" else "Hi the owner", color = Muted, fontSize = 18.sp)
                 Spacer(Modifier.weight(0.4f))
-                Box(Modifier.clip(CircleShape).clickable(remember { MutableInteractionSource() }, null) { tapRing() }) {
+                val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+                Box(Modifier.clip(CircleShape).combinedClickable(remember { MutableInteractionSource() }, null, onClick = { tapRing() },
+                    onLongClick = { if (talk.conversing) { talk.endConversation("Okay, I'll stop listening. Tap when you want me."); haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress) } })) {
                     PresenceRing(presence, if (talk.listening) micLevel else voiceLevel, face, ring)
                 }
                 Text(hint, color = Muted, fontSize = 17.sp, modifier = Modifier.padding(top = 6.dp))
@@ -608,6 +769,45 @@ class MainActivity : FragmentActivity() {
                     TextButton({ showText = !showText }) { Text(if (showText) "Hide words" else "Show words", color = Gold) }
                 }
             }
+            StopMute(talk, Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 64.dp))       // under the ring, bottom right
+        }
+    }
+
+    /** Top left of the landing page, above the text box: this person's past searches. Tap one to ask it again (the answer is kept, so it is quick). */
+    @Composable
+    private fun SearchHistoryBar(talk: Talk) {
+        var open by remember { mutableStateOf(false) }
+        var filter by remember { mutableStateOf("") }
+        var confirmClear by remember { mutableStateOf(false) }
+        val shown = talk.searches.filter { filter.isBlank() || it.contains(filter.trim(), ignoreCase = true) }
+        Column(Modifier.fillMaxWidth().widthIn(max = 640.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TextButton({ open = !open }) { Text("🔎  History" + if (talk.searches.isNotEmpty()) " (${talk.searches.size})" else "", color = Gold, fontSize = 17.sp) }
+            }
+            if (open) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Card)
+                .border(1.dp, Gold.copy(alpha = 0.4f), RoundedCornerShape(14.dp)).padding(10.dp)) {
+                if (talk.searches.isEmpty()) Text("Nothing searched yet. Things you ask Echo to look up will be kept here.", color = Muted, fontSize = 16.sp)
+                else {
+                    OutlinedTextField(filter, { filter = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Find a past search") },
+                        colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Cream, unfocusedTextColor = Cream,
+                            focusedBorderColor = Gold, unfocusedBorderColor = Color(0xFF3A3020)))
+                    Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState()).padding(top = 6.dp)) {
+                        if (shown.isEmpty()) Text("No match.", color = Muted, fontSize = 16.sp, modifier = Modifier.padding(8.dp))
+                        shown.forEach { q ->
+                            Text(q, color = Cream, fontSize = 17.sp, maxLines = 2, modifier = Modifier.fillMaxWidth()
+                                .clickable { open = false; filter = ""; talk.submit(q) }.padding(horizontal = 8.dp, vertical = 10.dp))
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
+                        if (!confirmClear) TextButton({ confirmClear = true }) { Text("🗑  Clear history", color = Muted, fontSize = 16.sp) }
+                        else {
+                            Text("Clear all ${talk.searches.size}?", color = Cream, fontSize = 16.sp)
+                            TextButton({ talk.clearSearches(); confirmClear = false; filter = ""; open = false }) { Text("Yes, clear", color = Gold, fontSize = 16.sp) }
+                            TextButton({ confirmClear = false }) { Text("Keep", color = Muted, fontSize = 16.sp) }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -629,6 +829,8 @@ class MainActivity : FragmentActivity() {
             }
             Spacer(Modifier.height(14.dp))
             AwayCard()
+            Spacer(Modifier.height(14.dp))
+            GreetingsCard(link, conn)
             Spacer(Modifier.height(14.dp))
             CardBox {
                 Small("Unlinking means this device can't reach Echo until it is linked again with the QR code or the Wi-Fi list.")
@@ -692,9 +894,17 @@ class MainActivity : FragmentActivity() {
     // ---- face pictures (kept on the device so the ring shows him even when away) --------------------------------
     private fun faceDir() = File(filesDir, "face").apply { mkdirs() }
     private fun faceFile(e: String) = File(faceDir(), "$e.jpg")
+    // 11-12: decoded faces are kept in memory (keyed by file time, so a replaced picture is re-read), so a change of expression never decodes a JPEG on the screen's thread
+    private val faceCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, ImageBitmap>>()
     private fun loadFace(e: String): ImageBitmap? = try {
-        faceFile(e).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path)?.asImageBitmap() }
+        faceFile(e).takeIf { it.exists() }?.let { f ->
+            val t = f.lastModified()
+            faceCache[e]?.takeIf { it.first == t }?.second
+                ?: BitmapFactory.decodeFile(f.path)?.asImageBitmap()?.also { faceCache[e] = t to it }
+        }
     } catch (_: Exception) { null }
+    /** Decode every saved face once, in the background, right after the app opens. */
+    private fun preloadFaces() { Thread { try { faceDir().listFiles()?.forEach { f -> if (f.extension == "jpg") loadFace(f.nameWithoutExtension) } } catch (_: Exception) { } }.start() }
 }
 
 @Composable private fun Big(t: String) = Text(t, color = Cream, fontSize = 26.sp, textAlign = TextAlign.Center,

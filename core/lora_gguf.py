@@ -59,6 +59,11 @@ def merge(base_gguf: Path, adapter_dir: Path, out_path: Path) -> dict:
     a copy of Echo's own GGUF: every tensor is copied byte for byte except the trained MLP blocks, which are
     dequantized, given W += (alpha/r)·Bᵀ·Aᵀ, and stored as Q8_0 (gguf-py can't write Q4_K; Q8_0 is closer to the
     trained weights anyway). 8 trained layers ≈ +0.6 GB over the 5.6 GB original."""
+    import os
+    base_gguf, adapter_dir, out_path = Path(base_gguf), Path(adapter_dir), Path(out_path)
+    if out_path.resolve() == base_gguf.resolve():      # 11-17 review: the same path would truncate the model while it is being read
+        raise ValueError("the merged model must be written to a different file than the model it is merged from")
+    tmp_path = out_path.with_name(out_path.name + ".partial")     # written here, moved into place only when complete
     import gguf
     import gguf.quants as q
     import mlx.core as mx
@@ -70,7 +75,7 @@ def merge(base_gguf: Path, adapter_dir: Path, out_path: Path) -> dict:
     targets = {k[: -len(".lora_a")] for k in ad if k.endswith(".lora_a")}
     r = gguf.GGUFReader(str(base_gguf))
     arch = r.fields[gguf.Keys.General.ARCHITECTURE].contents()
-    w = gguf.GGUFWriter(str(out_path), arch, endianess=r.endianess)
+    w = gguf.GGUFWriter(str(tmp_path), arch, endianess=r.endianess)
     for f in r.fields.values():
         if f.name == gguf.Keys.General.ARCHITECTURE or f.name.startswith("GGUF."):
             continue
@@ -90,14 +95,23 @@ def merge(base_gguf: Path, adapter_dir: Path, out_path: Path) -> dict:
         else:
             w.add_tensor_info(t.name, t.data.shape, t.data.dtype, t.data.nbytes, t.tensor_type)
     missing = targets - set(new)
-    if missing:
-        raise ValueError(f"adapter tensors not found in the model: {sorted(missing)[:3]}")
-    w.write_header_to_file()
-    w.write_kv_data_to_file()
-    w.write_ti_data_to_file()
-    for t in r.tensors:
-        w.write_tensor_data(new.get(t.name, t.data), tensor_endianess=r.endianess)
-    w.close()
+    try:
+        if missing:
+            raise ValueError(f"adapter tensors not found in the model: {sorted(missing)[:3]}")
+        w.write_header_to_file()
+        w.write_kv_data_to_file()
+        w.write_ti_data_to_file()
+        for t in r.tensors:
+            w.write_tensor_data(new.get(t.name, t.data), tensor_endianess=r.endianess)
+        w.close()
+        os.replace(tmp_path, out_path)
+    except BaseException:
+        try:
+            w.close()
+        except Exception:  # noqa: BLE001
+            pass
+        tmp_path.unlink(missing_ok=True)                  # an interrupted or failed merge leaves nothing at the destination
+        raise
     return {"changed": len(new), "rank": rank, "scale": scale, "path": str(out_path)}
 
 

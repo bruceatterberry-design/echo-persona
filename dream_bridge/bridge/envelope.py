@@ -6,10 +6,11 @@ import uuid
 from datetime import datetime, timezone
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 PROTO = 1
 MAX_ROUNDS = 3
+MAX_PAYLOAD_DEPTH, MAX_PAYLOAD_KEYS, MAX_PAYLOAD_ITEMS = 8, 200, 2000
 CLOCK_SKEW_S = 120
 REPLAY_WINDOW_S = 600
 
@@ -42,6 +43,26 @@ class Envelope(BaseModel):
     status: Literal["new", "processing", "done", "rejected", "error"] = "new"
     round: int = Field(default=0, ge=0)
     payload: dict = Field(default_factory=dict)
+
+    @field_validator("payload")
+    @classmethod
+    def _bounded(cls, v: dict) -> dict:
+        """11-17 review: the payload was any dictionary at all. Bound how deep and how wide it may be, so nothing downstream meets absurd shapes."""
+        def depth(x, d=0):
+            if d > MAX_PAYLOAD_DEPTH:
+                raise ValueError("payload is nested too deeply")
+            if isinstance(x, dict):
+                if len(x) > MAX_PAYLOAD_KEYS:
+                    raise ValueError("payload has too many keys")
+                for y in x.values():
+                    depth(y, d + 1)
+            elif isinstance(x, list):
+                if len(x) > MAX_PAYLOAD_ITEMS:
+                    raise ValueError("payload list is too long")
+                for y in x:
+                    depth(y, d + 1)
+        depth(v)
+        return v
 
 
 def now_iso() -> str:

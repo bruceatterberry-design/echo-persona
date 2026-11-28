@@ -32,6 +32,7 @@ class Grounding:
     label: str
     basis: list[str] = field(default_factory=list)   # reason kinds only (no names, no text)
     top_id: int | None = None
+    gap: float | None = None   # 1 - best meaning similarity (the raw retrieval gap; Orion Stage 1). Labels never use it.
 
     def as_record(self) -> dict:
         return {"label": self.label, "basis": self.basis, **({"top_id": self.top_id} if self.top_id else {})}
@@ -48,7 +49,9 @@ def hit_label(hit) -> Grounding:
     strong = any(k in STRONG for k in ks) or sim >= MEANING_SURE
     m = hit.memory
     sure = getattr(m, "status", None) == "confirmed" and (getattr(m, "confidence", 0) or 0) >= SURE
-    return Grounding("known" if strong and sure else "believed" if strong else "inferred", ks, m.id)
+    found = [float(w.split()[1]) for w in hit.why if w.startswith("meaning ")]
+    return Grounding("known" if strong and sure else "believed" if strong else "inferred", ks, m.id,
+                     gap=(1.0 - max(found)) if found else None)
 
 
 def label(res, kind: str | None = None) -> Grounding:
@@ -64,9 +67,9 @@ def label(res, kind: str | None = None) -> Grounding:
     return Grounding("none")
 
 
-UNKNOWN_NOTE = ("[My memory check: I found nothing in my memories about this. If it's about my life, people we know or "
-                "our past, I say plainly that I don't remember it or wasn't told, and I don't make up names, dates or "
-                "details. I can ask them to tell me about it.]")
+UNKNOWN_NOTE = ("[My memory check: I found nothing in my long-term memories about this. What was said earlier in THIS conversation is in the "
+                "messages above, and I use it first. If it's about my life, people we know or our past and it is in neither, I say plainly that I "
+                "don't remember it or wasn't told, and I don't make up names, dates or details. I can ask them to tell me about it.]")
 # Tried and switched OFF (the owner chose 2026-11-01, docs/cognitive/STAGE_4B_REPORT.md): mixed effect, awkward
 # "If I remember right…" on fine answers, +0.2 s first word. Kept for reference, not used.
 INFERRED_NOTE = ("[My memory check: my notes only loosely match this. Whatever I say from memory I put as \"I think…\" or "

@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NewTricks</title>
+<style>
+  :root {
+    --bg: #f6f3ee; --card: #fffdf9; --line: #e4ddd2; --text: #231f1a; --dim: #6f675c; --faint: #9a9185;
+    --accent: #8a1c2b; --accent-ink: #fff; --good: #2f7a52; --warn: #a06a14; --err: #b3372f;
+    --shadow: 0 1px 2px rgba(35,31,26,.05), 0 6px 18px -8px rgba(35,31,26,.12);
+    --c-INTELLIGENCE: #3b5bdb; --c-PERCEPTION: #0b7f87; --c-CONNECTION: #b4540a; --c-KNOWLEDGE: #8a1c2b; --c-CREATIVITY: #7b3fa0; --c-EXISTING: #4d6b3a;
+  }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+    --bg: #14120f; --card: #1d1a16; --line: #2e2923; --text: #efe9df; --dim: #a79f92; --faint: #7a7367;
+    --accent: #d4586a; --accent-ink: #1a0b0e; --good: #6fc79a; --warn: #d9a752; --err: #e58078; --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 22px -10px rgba(0,0,0,.6);
+    --c-INTELLIGENCE: #8da2ff; --c-PERCEPTION: #5cc7cf; --c-CONNECTION: #f0a063; --c-KNOWLEDGE: #e0788a; --c-CREATIVITY: #c597e6; --c-EXISTING: #9bc27d; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 -apple-system, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  header { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 14px; padding: 14px max(20px, 4vw); background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); }
+  header h1 { margin: 0; font: 600 22px/1.1 "New York", Georgia, "Times New Roman", serif; letter-spacing: .01em; }
+  header h1 small { display: block; font: 400 12px/1.4 -apple-system, system-ui, sans-serif; color: var(--dim); letter-spacing: 0; margin-top: 2px; }
+  .sp { flex: 1; }
+  a { color: var(--accent); text-decoration: none; } a:hover { text-decoration: underline; }
+  main { max-width: 1120px; margin: 0 auto; padding: 8px max(20px, 4vw) 72px; }
+  .pill { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); font-size: 13px; color: var(--dim); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--faint); } .dot.on { background: var(--good); box-shadow: 0 0 0 3px color-mix(in srgb, var(--good) 22%, transparent); } .dot.off { background: var(--warn); }
+  .banner { margin: 18px 0 0; padding: 12px 16px; border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line)); background: color-mix(in srgb, var(--warn) 9%, var(--card)); border-radius: 14px; font-size: 14px; color: var(--text); white-space: pre-line; }
+  h2.cat { margin: 34px 0 12px; font-size: 12px; font-weight: 600; letter-spacing: .18em; text-transform: uppercase; color: var(--cc); display: flex; align-items: center; gap: 10px; }
+  h2.cat::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
+  .card { position: relative; display: flex; flex-direction: column; gap: 12px; padding: 18px; background: var(--card); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); transition: transform .18s ease, border-color .18s ease; }
+  .card:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--cc) 40%, var(--line)); }
+  .card.planned { box-shadow: none; background: transparent; border-style: dashed; } .card.planned:hover { transform: none; }
+  .card.off { opacity: .78; }
+  .top { display: flex; gap: 14px; align-items: flex-start; }
+  .ico { flex: none; width: 52px; height: 52px; border-radius: 14px; display: grid; place-items: center; color: var(--cc); background: color-mix(in srgb, var(--cc) 11%, var(--card)); border: 1px solid color-mix(in srgb, var(--cc) 22%, var(--line)); }
+  .ico svg { width: 30px; height: 30px; }
+  .name { font-size: 18px; font-weight: 600; line-height: 1.25; } .ver { font-size: 12px; color: var(--faint); margin-left: 6px; font-weight: 400; }
+  .desc { color: var(--dim); font-size: 14.5px; margin-top: 3px; }
+  .meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .chip { font-size: 12px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line); color: var(--dim); background: color-mix(in srgb, var(--bg) 60%, var(--card)); white-space: nowrap; }
+  .chip.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, var(--line)); }
+  .state { margin-left: auto; font-size: 12.5px; display: inline-flex; align-items: center; gap: 6px; color: var(--dim); }
+  .state .dot.run { background: var(--good); }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; }
+  button { font: inherit; font-size: 15px; min-height: 44px; padding: 0 18px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; transition: background .15s, border-color .15s; }
+  button:hover:not(:disabled) { border-color: var(--faint); } button:disabled { opacity: .5; cursor: default; }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  button.primary:hover:not(:disabled) { filter: brightness(1.07); border-color: var(--accent); }
+  button.quiet { border-color: transparent; background: transparent; color: var(--dim); padding: 0 12px; }
+  button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 2px; }
+  .planned-note { font-size: 13px; color: var(--faint); margin-top: auto; }
+  /* the active plugin's own card */
+  h2.cat.live { color: var(--good); }
+  .card.active { border-color: color-mix(in srgb, var(--good) 55%, var(--line)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--good) 14%, transparent), var(--shadow); padding: 22px; gap: 14px; }
+  .badge { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; font-size: 12.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--good); background: color-mix(in srgb, var(--good) 12%, var(--card)); border: 1px solid color-mix(in srgb, var(--good) 35%, var(--line)); padding: 4px 12px; border-radius: 999px; }
+  .badge .dot { background: var(--good); animation: pulse 2.4s ease-in-out infinite; }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--good) 0%, transparent); } 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--good) 40%, transparent); } }
+  .lines { display: grid; gap: 4px; padding: 12px 14px; border-radius: 14px; background: color-mix(in srgb, var(--cc) 6%, var(--bg)); border: 1px solid var(--line); font-size: 15px; }
+  .menubtn { display: inline-flex; align-items: center; gap: 10px; }
+  .menunote { font-size: 13.5px; color: var(--dim); border-left: 3px solid var(--cc); padding: 2px 0 2px 12px; margin: 0; }
+  .menulist { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+  .menulist button { text-align: left; display: grid; gap: 2px; padding: 10px 16px; min-height: 58px; border-radius: 14px; }
+  .menulist button b { font-weight: 600; } .menulist button span { color: var(--dim); font-size: 13.5px; }
+  .onenote { font-size: 13px; color: var(--faint); }
+  #notice { margin: 18px 0 0; }
+  /* launch view */
+  #stage { position: fixed; inset: 0; z-index: 20; background: var(--bg); display: none; flex-direction: column; }
+  #stage.open { display: flex; }
+  #stage .bar { display: flex; align-items: center; gap: 12px; padding: 10px max(14px, 3vw); border-bottom: 1px solid var(--line); }
+  #stage .bar .t { font-weight: 600; } #frame { flex: 1; min-height: 0; }
+  /* settings drawer */
+  dialog { border: 1px solid var(--line); border-radius: 20px; background: var(--card); color: var(--text); width: min(560px, 94vw); padding: 0; box-shadow: 0 24px 60px -20px rgba(0,0,0,.45); }
+  dialog::backdrop { background: rgba(20,16,12,.45); }
+  .dh { display: flex; align-items: center; gap: 14px; padding: 20px 22px 12px; } .dh .name { font-size: 19px; }
+  .db { padding: 4px 22px 22px; display: grid; gap: 18px; }
+  .db h3 { margin: 0 0 6px; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--dim); font-weight: 600; }
+  .db ul { margin: 0; padding-left: 18px; color: var(--dim); font-size: 14.5px; } .db li { margin: 2px 0; }
+  .field { display: grid; gap: 4px; font-size: 14px; } .field input[type=text], .field select { min-height: 44px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--text); padding: 0 12px; font: inherit; }
+  .field label.row { display: flex; align-items: center; gap: 10px; min-height: 44px; } .field input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--accent); }
+  .df { display: flex; gap: 8px; justify-content: space-between; flex-wrap: wrap; padding-top: 4px; }
+  .danger { color: var(--err); }
+  #note { min-height: 22px; font-size: 14px; color: var(--dim); margin-top: 18px; } #note.err { color: var(--err); }
+  @media (max-width: 640px) { .grid { grid-template-columns: 1fr; } button { min-height: 48px; } }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>NewTricks<small>One plugin active at a time</small></h1>
+  <div class="sp"></div>
+  <span class="pill" id="tower"><span class="dot"></span><span id="towerText">Checking the Tower…</span></span>
+  <button class="quiet" id="refresh" title="Look for new and updated plugins">Refresh</button>
+  <a href="/">← Echo</a>
+</header>
+<main>
+  <div id="notice" class="banner" hidden></div>
+  <div id="banner" class="banner" hidden></div>
+  <div id="lib"></div>
+  <p id="note" role="status"></p>
+</main>
+
+<div id="stage" role="dialog" aria-modal="true" aria-label="Plugin">
+  <div class="bar"><button id="back">← Library</button><span class="t" id="stageTitle"></span><span class="sp"></span><span class="pill" id="stageTower"></span></div>
+  <div id="frame"></div>
+</div>
+<dialog id="sheet"></dialog>
+
+<script src="/newtricks-host.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; };
+const CATS = ['INTELLIGENCE', 'PERCEPTION', 'CONNECTION', 'KNOWLEDGE', 'CREATIVITY', 'EXISTING'];
+const WHERE = { local: 'On the Mac', tower: 'Tower', cloud: 'Online' };
+const api = NewTricksHost.api;
+let view = { running: [], available: [], tower: { online: false } }, busy = false, unmount = null;
+
+function iconBox(p, cc) {
+  const b = el('div', 'ico'); b.style.setProperty('--cc', cc);
+  if (p.icon_svg) {                              // inline, sanitised by the core (no scripts); styled with the category colour
+    const t = document.createElement('template'); t.innerHTML = p.icon_svg.trim();
+    const s = t.content.firstElementChild; if (s && s.tagName.toLowerCase() === 'svg') { s.removeAttribute('width'); s.removeAttribute('height'); b.append(s); }
+  }
+  return b;
+}
+const live = {}, menuOpen = new Set();      // live card lines per plugin; which card menus are open
+async function liveLines(p) {
+  if (!p.card || !p.card.tool || (live[p.id] && Date.now() - live[p.id].at < 60000)) return;
+  live[p.id] = { at: Date.now(), lines: (live[p.id] || {}).lines || [] };
+  try { const r = await api('/api/plugins/' + p.id + '/call', 'POST', { tool: p.card.tool, args: { format: 'json' } }); live[p.id] = { at: Date.now(), lines: JSON.parse(r.result).lines || [] }; render(); } catch (e) { /* the card still works without live lines */ }
+}
+function activeCard(p, others) {
+  const cc = `var(--c-${p.category || 'EXISTING'})`, c = el('div', 'card active'); c.style.setProperty('--cc', cc);
+  const b = el('span', 'badge'); b.append(el('span', 'dot'), 'Active · loaded and running'); c.append(b);
+  const top = el('div', 'top'), txt = el('div'), n = el('div', 'name', p.name); n.append(el('span', 'ver', 'v' + p.version + (p.update ? ' · update ready' : '')));
+  txt.append(n, el('div', 'desc', p.description)); top.append(iconBox(p, cc), txt); c.append(top);
+  const lines = [...((p.card || {}).lines || []), ...((live[p.id] || {}).lines || [])];
+  if (lines.length) { const l = el('div', 'lines'); for (const x of lines) l.append(el('div', '', x)); c.append(l); }
+  liveLines(p);
+  const menu = (p.card || {}).menu || [], a = el('div', 'actions');
+  if (p.update) a.append(btn('Update', 'primary', () => act(p.id, 'load')));
+  if (p.has_ui) a.append(btn('Open', p.update ? '' : 'primary', () => launch(p)));
+  if (menu.length > 3) {                         // a long menu: one hamburger, with a note saying what it is for
+    const mb = el('button', 'menubtn'); mb.setAttribute('aria-expanded', String(menuOpen.has(p.id))); mb.append(el('span', '', '☰'), 'Menu');
+    mb.onclick = () => { menuOpen.has(p.id) ? menuOpen.delete(p.id) : menuOpen.add(p.id); render(); }; a.append(mb);
+  } else for (const it of menu) a.append(btn(it.label, '', () => launch(p, it.screen)));
+  a.append(btn('Switch off', '', () => act(p.id, 'disable')), btn('Settings', 'quiet', () => settings(p)));
+  c.append(a);
+  if (menu.length > 3) {
+    c.append(el('p', 'menunote', `The ☰ Menu lets you choose what you want to do. It lists the features of ${p.name}: tap one and it opens straight to it.`));
+    if (menuOpen.has(p.id)) { const ml = el('div', 'menulist'); for (const it of menu) { const mi = el('button'); mi.append(el('b', '', it.label), el('span', '', it.hint || '')); mi.onclick = () => launch(p, it.screen); ml.append(mi); } c.append(ml); }
+  }
+  c.append(el('div', 'onenote', `${p.ondemand ? `Echo loaded this one on demand; it unloads itself after ${p.idle_minutes} idle minutes (your saved data stays). Press Open to keep using it. ` : ''}Several plugins can be active at once (up to ${view.max_loaded}). Loading one more than that unloads the one loaded longest ago; your saved data stays.`));
+  return c;
+}
+function towerNeeded(p) { return (p.capabilities || []).filter(c => !c.ready); }
+function stateOf(p) {
+  if (p.status === 'planned') return ['Planned', ''];
+  if (!p.loaded) return ['Available', ''];
+  return p.enabled ? ['Running', 'run'] : ['Switched off', ''];
+}
+function card(p) {
+  const cc = `var(--c-${p.category || 'EXISTING'})`;
+  const planned = p.status === 'planned', c = el('div', 'card' + (planned ? ' planned' : '') + (p.loaded && !p.enabled ? ' off' : ''));
+  c.style.setProperty('--cc', cc);
+  const top = el('div', 'top'), txt = el('div');
+  const n = el('div', 'name', p.name); n.append(el('span', 'ver', planned ? '' : 'v' + p.version + (p.update ? ' · update ready' : '')));
+  txt.append(n, el('div', 'desc', p.description)); top.append(iconBox(p, cc), txt); c.append(top);
+  const meta = el('div', 'meta');
+  for (const w of ['local', 'tower', 'cloud'].filter(x => (p.where || []).includes(x))) meta.append(el('span', 'chip', WHERE[w] || w));
+  const down = towerNeeded(p);
+  if (!planned && down.length) meta.append(el('span', 'chip warn', 'Tower offline: ' + down.map(d => d.label).join(', ')));
+  const [label, cls] = stateOf(p), st = el('span', 'state'); st.append(Object.assign(el('span', 'dot ' + cls)), label); meta.append(st);
+  c.append(meta);
+  if (planned) { c.append(el('div', 'planned-note', 'Coming later. It will be built and approved one at a time.')); return c; }
+  const a = el('div', 'actions');
+  if (!p.loaded) a.append(btn('Load', 'primary', () => act(p.id, 'load')));
+  if (!p.loaded && window.__active) c.append(el('div', 'planned-note', `Loading this unloads ${window.__active}.`));
+  else {
+    if (p.update) a.append(btn('Update', 'primary', () => act(p.id, 'load')));
+    if (p.has_ui && p.enabled) a.append(btn('Open', p.update ? '' : 'primary', () => launch(p)));
+    a.append(btn(p.enabled ? 'Switch off' : 'Switch on', '', () => act(p.id, p.enabled ? 'disable' : 'enable')));
+    a.append(btn('Settings', 'quiet', () => settings(p)));
+  }
+  c.append(a); return c;
+}
+function btn(label, cls, fn) { const b = el('button', cls, label); b.onclick = fn; b.disabled = busy; return b; }
+
+function render() {
+  const lib = $('lib'); lib.replaceChildren();
+  const byId = new Map(view.available.map(p => [p.id, p]));
+  for (const r of view.running) if (!byId.has(r.id)) byId.set(r.id, { ...r, loaded: true, status: 'ready' });   // loaded but gone from the repo
+  const all = [...byId.values()].map(p => { const r = view.running.find(x => x.id === p.id); return r ? { ...p, ...r, loaded: true, update: p.update } : p; });
+  const act1 = all.filter(p => p.loaded && p.enabled && p.status !== 'planned');
+  window.__active = act1.length ? act1[0].name : '';
+  if (act1.length) { const h = el('h2', 'cat live', 'Active now'); lib.append(h); const g = el('div', 'grid'); g.style.gridTemplateColumns = '1fr'; for (const p of act1) g.append(activeCard(p)); lib.append(g); }
+  else lib.append(el('p', 'onenote', `No plugin is active. Load one below; up to ${view.max_loaded} can be active at once.`));
+  for (const cat of CATS) {
+    const ps = all.filter(p => !act1.includes(p) && (p.category || 'EXISTING') === cat).sort((a, b) => (a.status === 'planned') - (b.status === 'planned') || a.name.localeCompare(b.name));
+    if (!ps.length) continue;
+    const h = el('h2', 'cat', cat); h.style.setProperty('--cc', `var(--c-${cat})`); lib.append(h);
+    const g = el('div', 'grid'); for (const p of ps) g.append(card(p)); lib.append(g);
+  }
+  if (!all.length) lib.append(el('p', 'desc', view.error || 'The repository has no plugins yet.'));
+  const t = view.tower || {}; $('tower').querySelector('.dot').className = 'dot ' + (t.online ? 'on' : 'off');
+  $('towerText').textContent = t.online ? 'Tower online' + (t.name ? ' · ' + t.name : '') : 'Tower offline';
+  const b = $('banner');
+  b.hidden = !!t.online;
+  b.textContent = t.online ? '' : (t.banner || 'TOWER OFFLINE\nEcho is operating locally.');      // the text is built by the core from real capability lists (core/towerstatus.banner)
+  const note = $('note'); if (!busy) { note.textContent = view.error || ''; note.className = view.error ? 'err' : ''; }
+}
+
+async function act(id, what) {
+  busy = true; render(); $('note').textContent = ({ load: 'Loading', offload: 'Offloading', enable: 'Switching on', disable: 'Switching off' })[what] + '…'; $('note').className = '';
+  try {
+    view = await api('/api/plugins/' + encodeURIComponent(id) + '/' + what, 'POST'); $('note').textContent = '';
+    const nm = (view.running.find(r => r.id === id) || {}).name || id;
+    if (what === 'load' && (view.running.find(r => r.id === id) || {}).card && (view.running.find(r => r.id === id).card.menu || []).length) api('/api/plugins/' + encodeURIComponent(id) + '/page', 'POST', { screen: '' }).catch(() => {});   // the card pane opens beside Echo
+    showNotice((view.unloaded || []).length ? `${nm} is now active. ${view.unloaded.map(u => u.name).join(', ')} was unloaded automatically to make room (the limit is ${view.max_loaded} active plugins). Its saved data is kept.` : '');
+  }
+  catch (e) { $('note').textContent = e.message + ' Checking what is really running…'; $('note').className = 'err'; try { view = await api('/api/plugins', 'GET'); } catch (e2) { /* still unreachable */ } }
+  readSeq++; busy = false; render();
+}
+let readSeq = 0;
+async function refresh(force) {
+  const mine = ++readSeq;          // 11-12: an answer to an older read never replaces a newer one (or a load/offload that happened meanwhile)
+  try { const v = await api(force ? '/api/plugins/refresh' : '/api/plugins', force ? 'POST' : 'GET'); if (mine === readSeq && !busy) view = v; } catch (e) { $('note').textContent = e.message; $('note').className = 'err'; }
+  render();
+}
+
+function showNotice(t) { const n = $('notice'); n.hidden = !t; n.textContent = t || ''; }
+function launch(p, screen) {
+  $('stageTitle').textContent = p.name; $('stage').classList.add('open');
+  const t = view.tower || {}; $('stageTower').textContent = t.online ? 'Tower online' : 'Tower offline';
+  unmount = NewTricksHost.mount($('frame'), p, { confirmOpen: u => confirm('Open this link in your browser?\n\n' + u) }, screen);
+  history.replaceState(null, '', '#' + p.id);
+}
+$('back').onclick = () => { if (unmount) unmount(); unmount = null; $('stage').classList.remove('open'); history.replaceState(null, '', location.pathname); };
+
+async function settings(p) {
+  const s = $('sheet'); s.replaceChildren();
+  const cc = `var(--c-${p.category || 'EXISTING'})`, h = el('div', 'dh'), body = el('div', 'db');
+  h.append(iconBox(p, cc)); const nm = el('div'); nm.append(el('div', 'name', p.name), el('div', 'desc', 'Version ' + p.version + ' · ' + (p.category || '')));
+  h.append(nm); s.append(h, body);
+  if ((p.capabilities || []).length) {
+    const d = el('div'); d.append(el('h3', '', 'What it can do')); const u = el('ul');
+    for (const c of p.capabilities) u.append(el('li', '', c.label + ' — ' + c.where.map(w => WHERE[w]).join(' / ') + (c.ready ? '' : ' (Tower offline right now)') + (c.offline ? ' · works without internet' : '')));
+    d.append(u); body.append(d);
+  }
+  if ((p.permissions || []).length) { const d = el('div'); d.append(el('h3', '', 'It may')); const u = el('ul'); for (const x of p.permissions) u.append(el('li', '', x)); d.append(u); body.append(d); }
+  if ((p.settings || []).length) {
+    const saved = await api('/api/plugins/' + p.id + '/store').catch(() => ({}));
+    const d = el('div'); d.append(el('h3', '', 'Settings'));
+    for (const f of p.settings) {
+      const w = el('div', 'field'), key = 'setting:' + f.key, cur = saved[key];
+      let inp;
+      if (f.type === 'toggle') { const r = el('label', 'row'); inp = el('input'); inp.type = 'checkbox'; inp.checked = !!cur; r.append(inp, f.label); w.append(r); inp.onchange = () => save(key, inp.checked); }
+      else if (f.type === 'choice') { w.append(el('label', '', f.label)); inp = el('select'); for (const c of f.choices) inp.append(new Option(c, c, false, c === cur)); w.append(inp); inp.onchange = () => save(key, inp.value); }
+      else { w.append(el('label', '', f.label)); inp = el('input'); inp.type = 'text'; inp.value = cur || ''; w.append(inp); inp.onchange = () => save(key, inp.value); }
+      d.append(w);
+    }
+    body.append(d);
+  }
+  async function save(key, v) { try { await api('/api/plugins/' + p.id + '/store/' + encodeURIComponent(key), 'PUT', { value: v }); } catch (e) { $('note').textContent = e.message; } }
+  const f = el('div', 'df');
+  f.append(btn('Done', 'primary', () => s.close()));
+  const right = el('div'); right.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap';
+  right.append(btn('Forget my saved data', 'quiet danger', async () => { if (confirm('Delete everything ' + p.name + ' has saved for you (notes, bookmarks, settings)? This cannot be undone.')) { await api('/api/plugins/' + p.id + '/data', 'DELETE'); s.close(); } }),
+               btn('Remove plugin', 'quiet danger', async () => { if (confirm('Remove ' + p.name + ' from this Mac? Its screens go with it. Your saved data stays unless you forget it.')) { s.close(); act(p.id, 'offload'); } }));
+  f.append(right); body.append(f); s.showModal();
+}
+$('refresh').onclick = async () => { $('refresh').disabled = true; await refresh(true); $('refresh').disabled = false; };
+refresh(false).then(() => refresh(true)).then(() => { const p = view.running.find(x => '#' + x.id === location.hash && x.has_ui && x.enabled); if (p) launch(p); });
+setInterval(() => { if (!busy && !$('stage').classList.contains('open')) refresh(false); }, 20000);   // the Tower pill follows the bridge
+</script>
+</body>
+</html>

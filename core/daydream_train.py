@@ -16,6 +16,7 @@ Rules the owner set (2026-11-04):
 from __future__ import annotations
 
 import json
+import os
 import random
 import re
 import sqlite3
@@ -57,7 +58,10 @@ class Examples:
     def __init__(self, path: Path | None = None):
         self.path = path or DATA / "examples.sqlite"
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        from core.privacy import make_private
+        make_private(self.path.parent, directory=True)
         self.db = sqlite3.connect(self.path, check_same_thread=False)
+        make_private(self.path)
         self.db.row_factory = sqlite3.Row
         self.lock = threading.Lock()
         self.db.executescript("""
@@ -86,7 +90,11 @@ class Examples:
     def consider(self, res, card: dict, min_score: float, kind: str = "live") -> dict:
         """Called once a daydream's score card exists. Saves the example (kept or left out, with the reason)."""
         d = card["modes"].get("daydream", {})
-        left = 0 if res.revised else sum(1 for x in res.final_issues or [] if x.get("kind") in ("mistake", "invented"))
+        # 11-17 review: a revised answer was counted clean although the rewrite is never re-checked, and an answer whose checker failed or was
+        # unavailable was counted clean too. Training keeps only answers a working check passed as they stand.
+        found = sum(1 for x in res.final_issues or [] if x.get("kind") in ("mistake", "invented"))
+        checked = (getattr(res, "helpers", None) or {}).get("checker") == "used"
+        left = found + (1 if res.revised else 0) + (0 if checked else 1)
         row = {"daydream_id": res.id, "kind": kind, "input": res.task, "output": res.answer,
                "personality": d.get("personality"), "accuracy": d.get("accuracy"), "vote": card.get("vote"),
                "claude_overlap": claude_overlap(res.answer, claude_texts(res)), "issues_left": left}
@@ -112,22 +120,38 @@ class Examples:
         r = self.db.execute("SELECT count(*), sum(include), sum(claude_overlap > 0), sum(vote='up') FROM examples").fetchone()
         return {"total": r[0] or 0, "included": r[1] or 0, "claude_left_out": r[2] or 0, "thumbs_up": r[3] or 0}
 
-    def export(self, out_dir: Path, instructions: str, valid_share: float = 0.1, seed: int = 4) -> dict:
-        """MLX-LM chat format: train.jsonl + valid.jsonl, one {"messages": [system, user, assistant]} per line."""
+    def export(self, out_dir: Path, instructions: str, valid_share: float = 0.1, seed: int = 4, frozen: list[str] | None = None) -> dict:
+        """MLX-LM chat format: train.jsonl + valid.jsonl, one {"messages": [system, user, assistant]} per line.
+        frozen: the gate's fixed test-set tasks (scripts/daydream_set.py). An example that contains one of them is left out, so the gate never grades
+        the model on something it was trained on (Phase 6: held-out validation). It only ever removes examples."""
         rows = [dict(r) for r in self.db.execute("SELECT input, output FROM examples WHERE include=1 ORDER BY id")]
+        total = len(rows)
+        if frozen:
+            bags = [_bag(t) for t in frozen if t]
+            rows = [r for r in rows if not any(len(b & _bag(r["input"])) >= 0.8 * len(b) for b in bags if b)]
         random.Random(seed).shuffle(rows)
         n_valid = max(1, round(len(rows) * valid_share)) if len(rows) >= 10 else 0
         out_dir.mkdir(parents=True, exist_ok=True)
+        from core.privacy import make_private
+        make_private(out_dir, directory=True)
         for name, part in (("valid", rows[:n_valid]), ("train", rows[n_valid:])):
             with open(out_dir / f"{name}.jsonl", "w") as f:
                 for r in part:
                     f.write(json.dumps({"messages": [{"role": "system", "content": instructions},
                                                      {"role": "user", "content": r["input"]},
                                                      {"role": "assistant", "content": r["output"]}]}) + "\n")
-        return {"train": len(rows) - n_valid, "valid": n_valid, "dir": str(out_dir)}
+            make_private(out_dir / f"{name}.jsonl")                           # training text is private (11-17 review)
+        return {"train": len(rows) - n_valid, "valid": n_valid, "dir": str(out_dir), "held_out_removed": total - len(rows)}
 
 
 # ---- the safety gate ----
+_WORD = re.compile(r"[a-z0-9]+")
+
+
+def _bag(text: str) -> set[str]:
+    return set(_WORD.findall((text or "").lower()))
+
+
 GATE_KEYS = ("reasoning", "daydream_set", "identity", "invention", "personality")
 
 
@@ -152,10 +176,25 @@ def baseline_numbers(pub: dict, answers: dict | None = None) -> dict:
     return out
 
 
-def gate(current: dict, candidate: dict) -> tuple[bool, list[str]]:
+def min_gain() -> float:
+    """How much better a new model must be on reasoning or the daydream set before it replaces the current one. 0 = any gain (the original rule).
+    Set it in config/daydream_gate.json {"min_gain": 0.10} once the real night-to-night noise is measured (docs/evolution/COGNITIVE_EVOLUTION_PHASE3_EVAL_TRUST.md)."""
+    try:
+        v = float(json.loads((ROOT / "config" / "daydream_gate.json").read_text()).get("min_gain", 0.0))
+        return v if 0.0 <= v <= 0.5 else 0.0
+    except (OSError, ValueError, TypeError, AttributeError):
+        return 0.0
+
+
+def gate(current: dict, candidate: dict, margin: float | None = None) -> tuple[bool, list[str]]:
     """Switch only if the candidate is better at something that matters and worse at nothing that protects Echo.
-    Lower is better for invention; higher for everything else. Missing numbers block the switch."""
+    Lower is better for invention; higher for everything else. Missing numbers block the switch.
+    A night marked not_comparable (the tower or Claude path failed, so the score is not the full test) never switches anything.
+    `margin` (default: config/daydream_gate.json, else 0) is the least gain on reasoning or the daydream set that counts as better."""
+    margin = min_gain() if margin is None else margin
     why, better = [], []
+    if current.get("not_comparable") or candidate.get("not_comparable"):
+        return False, ["this night's test was not comparable (a part of the pipeline did not run), so no switch is made"]
     for k in GATE_KEYS:
         a, b = current.get(k), candidate.get(k)
         if a is None or b is None:
@@ -164,10 +203,10 @@ def gate(current: dict, candidate: dict) -> tuple[bool, list[str]]:
         worse = b > a + 1e-9 if k == "invention" else b < a - 1e-9
         if worse:
             why.append(f"{k} got worse: {a:.3f} → {b:.3f}")
-        elif k in ("reasoning", "daydream_set") and b > a + 1e-9:
+        elif k in ("reasoning", "daydream_set") and b > a + max(1e-9, margin):
             better.append(f"{k} {a:.3f} → {b:.3f}")
     if not better:
-        why.append("not better than the current model on reasoning or the daydream test set")
+        why.append("not better than the current model on reasoning or the daydream test set" + (f" by the required margin of {margin:.2f}" if margin else ""))
     ok = not why
     return ok, (better if ok else why)
 
@@ -199,14 +238,18 @@ class Versions:
 
     def _write_model(self, name: str) -> None:
         text = self.config_path.read_text()
-        self.config_path.write_text(MODEL_LINE.sub(lambda m: m[1] + name + m[3], text, count=1))
+        tmp = self.config_path.with_name(self.config_path.name + ".tmp")
+        tmp.write_text(MODEL_LINE.sub(lambda m: m[1] + name + m[3], text, count=1))
+        os.replace(tmp, self.config_path)                                        # a crash can no longer leave a half-written config (11-17 review)
+        if self.current() != name:   # 11-17 review: a miss used to be logged as "switched" anyway
+            raise RuntimeError(f"model switch did not take: config still says {self.current()!r}, wanted {name!r}")
 
     def switch(self, candidate: str, why: list[str]) -> dict:
         st, cur = self.state(), self.current()
         st["previous"] = ([cur] + st.get("previous", []))[:5]
         st["history"] = st.get("history", []) + [{"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "from": cur,
                                                   "to": candidate, "why": why}]
-        self._write_model(candidate)
+        self._write_model(candidate)   # raises if the config did not change: nothing is recorded as switched then
         self.state_path.parent.mkdir(parents=True, exist_ok=True)
         self.state_path.write_text(json.dumps(st, indent=1))
         log({"event": "switched", "from": cur, "to": candidate, "why": why})

@@ -1,0 +1,14 @@
+# Copy to config/storage.yaml (gitignored) and edit.
+# Fast internal SSD: code, venvs, LLM/voice/face model weights, memory DB.
+models_dir: ~/Echo/models
+memory_db: ~/Echo/data/memory.sqlite
+# Samsung 980 PRO external SSD (USB): the dataset.
+dataset_root: "/Volumes/External storage/EchoPersona-Data"
+raw_dir: "{dataset_root}/raw"          # immutable originals
+derived_dir: "{dataset_root}/derived"  # versioned processing outputs
+incoming_dir: "{dataset_root}/incoming" # partial transfer chunks
+staging_dir: "{dataset_root}/staging"  # imports awaiting review
+# Cold archive (optional). The WD My Passport is Time Machine and not writable.
+# Set this if a separate APFS volume is added later.
+archive_dir: null
+capacity_limit_gb: 2000

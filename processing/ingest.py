@@ -97,8 +97,16 @@ def process_session(root: Path, sid: str, stt: STTBackend, progress: Callable[[s
     frames_dir = root / "derived" / "face" / "phone-frames-v1" / sid
     examples = root / "derived" / "personality" / "examples-v1.jsonl"
     photo_drop = root / "staging" / "face" / "photos-current" / "phone"
+    # 11-17 review: done.json used to be written even when takes FAILED, so a failed recording was never tried again; and a crash before it was written made the
+    # next run append the same personality examples twice. Now each finished take gets its own marker (a retry skips those), and the session is only "done" once
+    # every take worked (or after 3 attempts, recorded as given up).
+    takes_dir = marker.parent / "takes"
+    seen_examples = _example_sources(examples)
     for t in manifest["takes"]:
         if t.get("status") == "rejected":
+            continue
+        tmark = takes_dir / f"{t['take']}.ok"
+        if tmark.exists():
             continue
         f = src / t["file"]
         progress(f"{sid}/{t['file']}")
@@ -135,8 +143,9 @@ def process_session(root: Path, sid: str, stt: STTBackend, progress: Callable[[s
                 (frames_dir / t["take"] / "frames.json").write_text(json.dumps(info, indent=2))
                 report["videos"] += 1
                 report["frames_kept"] += len(info["kept"])
-                if t.get("task_kind") == "answer" and heard.strip():
+                if t.get("task_kind") == "answer" and heard.strip() and str(f.relative_to(root)) not in seen_examples:
                     examples.parent.mkdir(parents=True, exist_ok=True)
+                    seen_examples.add(str(f.relative_to(root)))
                     with open(examples, "a") as ex:   # evidence of how the owner talks; reviewed before any use
                         ex.write(json.dumps({"source": str(f.relative_to(root)), "session": sid, "question": t.get("prompt_text"),
                                              "answer": heard, "recorded_at": t.get("recorded_at"), "reviewed": False}) + "\n")
@@ -147,12 +156,36 @@ def process_session(root: Path, sid: str, stt: STTBackend, progress: Callable[[s
                 if not dst.exists():
                     shutil.copyfile(f, dst)
                 report["photos"] += 1
+            takes_dir.mkdir(parents=True, exist_ok=True)
+            tmark.write_text("ok")                                   # this take is finished: a retry skips it
         except Exception as e:   # one bad file never stops the rest
             report["errors"].append(f"{t['file']}: {type(e).__name__}")
     report["finished_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
     marker.parent.mkdir(parents=True, exist_ok=True)
+    if report["errors"]:
+        tries_f = marker.parent / "attempts.json"
+        tries = (json.loads(tries_f.read_text()).get("n", 0) if tries_f.exists() else 0) + 1
+        tries_f.write_text(json.dumps({"n": tries, "errors": report["errors"]}))
+        if tries < MAX_TRIES:
+            return report | {"retry": True}                          # no done.json: pending() will offer this session again
+        report["gave_up"] = True
     marker.write_text(json.dumps(report, indent=2))
     return report
+
+
+MAX_TRIES = 3
+
+
+def _example_sources(path: Path) -> set[str]:
+    """The recordings already in the personality examples file, so a re-run never adds one twice."""
+    out: set[str] = set()
+    if path.exists():
+        for line in path.read_text(errors="ignore").splitlines():
+            try:
+                out.add(json.loads(line).get("source"))
+            except ValueError:
+                continue
+    return out
 
 
 def pending(root: Path) -> list[str]:

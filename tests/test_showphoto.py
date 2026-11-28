@@ -34,8 +34,8 @@ class Store:
         self.db.executemany("INSERT INTO memories (content, source, hidden) VALUES (?, ?, ?)", rows)
 
 
-FAMILY, CHAIR, GONE = "a" * 16, "b" * 16, "c" * 16
-STORE = Store([("The owner is holding their daughters Anna and Emma. Anna wears a blue dress.", f"photo:{FAMILY}", None),
+Anna, CHAIR, GONE = "a" * 16, "b" * 16, "c" * 16
+STORE = Store([("the owner is holding his daughters Anna and Emma. Anna wears a blue dress.", f"photo:{Anna}", None),
                ("A man sits in a blue office chair.", f"photo:{CHAIR}", None),
                ("the loved one by the bridge.", f"photo:{GONE}", 1),            # removed: never shown
                ("the owner likes Steely Dan.", "owner:chat", None)])
@@ -43,18 +43,18 @@ STORE = Store([("The owner is holding their daughters Anna and Emma. Anna wears 
 
 def test_pick():
     assert sp.pick("Can you show me the picture?", STORE, CHAIR) == CHAIR          # the one we were talking about
-    assert sp.pick("Show me the picture of Anna and Emma", STORE, CHAIR) == FAMILY  # the words name another
+    assert sp.pick("Show me the picture of Anna and Emma", STORE, CHAIR) == Anna  # the words name another
     assert sp.pick("Yes.", STORE, None) is None                                    # don't know which: I ask
     assert sp.pick("Show me the bridge photo", STORE, GONE) is None                # hidden photos never come back
-    assert sp.pick("show me the blue one", STORE, FAMILY) == FAMILY                    # tie (dress / chair): keep the last
+    assert sp.pick("show me the blue one", STORE, Anna) == Anna                    # tie (dress / chair): keep the last
     assert sp.pick("show me the blue one", STORE, None) is None                    # tie, nothing talked about: ask
-    assert sp.pick("Show me the picture of Daisy", STORE, FAMILY) is None             # no photo of her: don't show another
+    assert sp.pick("Show me the picture of Daisy", STORE, Anna) is None             # no photo of her: don't show another
 
 
 def test_top_photo_and_sha():
     hits = [SimpleNamespace(memory=SimpleNamespace(source="owner:chat")),
-            SimpleNamespace(memory=SimpleNamespace(source=f"photo:{FAMILY}"))]
-    assert sp.top_photo(hits) == FAMILY
+            SimpleNamespace(memory=SimpleNamespace(source=f"photo:{Anna}"))]
+    assert sp.top_photo(hits) == Anna
     assert sp.sha_of("photo:../../etc") is None
 
 
@@ -79,11 +79,11 @@ def _until(ws, kind):
 
 def test_show_and_close_through_chat(tmp_path):
     store = MemoryStore(tmp_path / "m.sqlite")
-    store.add(Memory(kind="memory", content="The owner is holding their daughters Anna and Emma.", source=f"photo:{FAMILY}",
+    store.add(Memory(kind="memory", content="the owner is holding his daughters Anna and Emma.", source=f"photo:{Anna}",
                      told_by="owner"))
     root = tmp_path / "ds"
     (root / "derived" / "photos" / "view-v1").mkdir(parents=True)
-    (root / "derived" / "photos" / "view-v1" / f"{FAMILY}.jpg").write_bytes(b"\xff\xd8jpg")
+    (root / "derived" / "photos" / "view-v1" / f"{Anna}.jpg").write_bytes(b"\xff\xd8jpg")
     store.add_turn("assistant", "Would you like me to open your photo gallery now so we can take a look?")
     client = TestClient(create_app(PersonaConfig(), EchoBackend(), store, photos=PhotoLibrary(root, store)))
     with client.websocket_connect("/ws") as ws:
@@ -92,19 +92,19 @@ def test_show_and_close_through_chat(tmp_path):
         assert _until(ws, "reply")[-1]["text"].startswith("Which picture")
         ws.send_json({"text": "Can you show me the picture of Anna and Emma?"})
         seen = _until(ws, "reply")
-        assert {"type": "photo", "url": f"/api/photos/view/{FAMILY}.jpg"} in seen and seen[-1]["text"] == "Here it is."
-        assert client.get(f"/api/photos/view/{FAMILY}.jpg").content == b"\xff\xd8jpg"
+        assert {"type": "photo", "url": f"/api/photos/view/{Anna}.jpg"} in seen and seen[-1]["text"] == "Here it is."
+        assert client.get(f"/api/photos/view/{Anna}.jpg").content == b"\xff\xd8jpg"
         ws.send_json({"text": "Okay, put it away."})
         seen = _until(ws, "reply")
         assert {"type": "photo_close"} in seen and seen[-1]["text"] == "Okay, I've put it away."
 
 
 # ---- 2026-11-05: photos I talk about go on screen, and close when the talk moves on ----
-SHIRT = "This photo shows a man in a green jacket, smiling in a kitchen. Taken in October 2026."
+SHIRT = "This photo shows a man wearing glasses and a dark blue shirt, smiling in a kitchen. Taken in October 2026."
 
 
 def test_my_photo_question_shows_it():   # the owner's real conversation, 11-05 12:14
-    q = "I have a photo from October 2026 of a man in a green jacket. Is that you?"
+    q = "I have a photo from October 2026 of a man wearing glasses and a dark blue shirt. Is that you?"
     assert sp.reply_shows(q, SHIRT, asked=False)
     assert sp.reply_shows("Is that you, the owner?", SHIRT, asked=True)   # my photo question: always shown
     assert not sp.reply_shows("I love that blue shirt idea.", SHIRT, asked=False)    # no photo talk
@@ -113,7 +113,7 @@ def test_my_photo_question_shows_it():   # the owner's real conversation, 11-05 
 
 
 def test_stays_open_while_we_talk_about_it():
-    asked = "I have a photo from October 2026 of a man in a green jacket. Is that you?"
+    asked = "I have a photo from October 2026 of a man wearing glasses. Is that you?"
     assert not sp.moved_on("Yes, it was me, but I don't know what was happening that day.", SHIRT, asked, True)
     assert not sp.moved_on("That kitchen was in our old house.", SHIRT, "Thanks, the owner.", False)
     assert not sp.moved_on("I like that picture.", SHIRT, "Okay.", False)
@@ -128,5 +128,5 @@ def test_closes_on_a_new_topic():
 
 
 def test_description():
-    assert "Anna" in sp.description(STORE, FAMILY)
+    assert "Anna" in sp.description(STORE, Anna)
     assert sp.description(STORE, GONE) == "" and sp.description(STORE, None) == ""
